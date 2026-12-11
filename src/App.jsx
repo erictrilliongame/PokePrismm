@@ -351,7 +351,7 @@ function App() {
           onClick={() => playTileTapSfx()}
         >
           <img
-            src={theme === 'light' ? '/Light_logo.png' : '/Dark_logo.png'}
+            src="/main_logo.png"
             alt="RD Showcase"
             className="social-x-avatar"
             draggable={false}

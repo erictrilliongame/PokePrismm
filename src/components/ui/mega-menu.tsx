@@ -178,7 +178,7 @@ const MegaMenu = React.forwardRef<HTMLUListElement, MegaMenuProps>(
                 className={cn(
                   "group relative flex items-center justify-center whitespace-nowrap transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C45A79]/45 light:focus-visible:ring-[#B14766]/35",
                   isCompact
-                    ? "h-[22px] gap-1 rounded-full px-2 text-[11px] font-medium tracking-[-0.01em]"
+                    ? "h-[25px] gap-1 rounded-full px-2.5 text-[12px] font-medium tracking-[-0.01em]"
                     : "gap-1 px-4 py-1.5 text-sm",
                   isTriggerActive
                     ? "bg-gradient-to-b from-[#BF5473] to-[#A33D5B] font-semibold text-white shadow-[0_2px_12px_rgba(182,74,106,0.34)] light:from-[#B84E6C] light:to-[#9F3A58] light:text-white light:shadow-[0_2px_10px_rgba(174,69,99,0.26)]"
