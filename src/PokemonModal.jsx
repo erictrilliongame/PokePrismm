@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import PokemonRainbowCard, {
   CARD_COLLECTIONS,
   downloadPokemonRainbowCardPng,
@@ -582,6 +583,20 @@ const PokemonModal = ({
         aria-modal="true"
         aria-label={displayName}
       >
+        <button
+          type="button"
+          className={`pokemon-back-btn${isReady ? ' pokemon-back-btn--visible' : ''}`}
+          aria-label="Back to gallery"
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => {
+            event.stopPropagation();
+            startClose();
+          }}
+        >
+          <ArrowLeft size={11} strokeWidth={2.3} aria-hidden="true" />
+          <span>Back</span>
+        </button>
+
         <div
           className={`pokemon-collection-wrap${isReady ? ' pokemon-collection-wrap--visible' : ''}`}
           onClick={event => event.stopPropagation()}

@@ -15,8 +15,7 @@ const ZOOM_STEPS = [1, 1.5, 2.2, 3.2];
 const BG_MODES = [
   { id: 'hex', label: 'Hex' },
   { id: 'lines', label: 'Lines' },
-  { id: 'cubes', label: 'Cubes' },
-  { id: 'glass', label: 'Glass' }
+  { id: 'cubes', label: 'Cubes' }
 ];
 
 function App() {
@@ -41,6 +40,7 @@ function App() {
   const [bgMode, setBgMode] = useState('hex');
   const [theme, setTheme] = useState('dark');
   const [muted, setMuted] = useState(isSoundMuted);
+  const [uiHidden, setUiHidden] = useState(false);
   const pointerRef = useRef({ x: 0, y: 0, inside: false });
 
   useEffect(() => {
@@ -177,12 +177,18 @@ function App() {
     setCardHovering(false);
   }, []);
 
+  const handleToggleUiHidden = useCallback(() => {
+    playTileTapSfx();
+    setUiHidden(prev => !prev);
+  }, []);
+
   const anyModalOpen = Boolean(selectedTile) || creditsOpen;
   const anyBlurActive = (Boolean(selectedTile) && !modalClosing) || creditsOpen;
   const pokeballOpen = Boolean(selectedTile) && !modalClosing && cardHovering && !cardFlipped;
+  const hudVisible = loaderPhase === 'done' && !selectedTile && !creditsOpen;
 
   return (
-    <div style={{ width: '100vw', height: '100vh', position: 'relative', overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
       {bgMode === 'cubes' && (
         <Cubes
           gap={0.16}
@@ -223,7 +229,7 @@ function App() {
         />
       )}
 
-      {(bgMode === 'lines' || bgMode === 'hex' || bgMode === 'glass') && (
+      {(bgMode === 'lines' || bgMode === 'hex') && (
         <GalleryCanvas
           variant={bgMode}
           atlasCanvas={atlas.canvas}
@@ -247,7 +253,9 @@ function App() {
       )}
 
       <SearchHighlightBar
-        visible={loaderPhase === 'done' && !selectedTile && !creditsOpen}
+        visible={hudVisible}
+        uiHidden={uiHidden}
+        onToggleUiHidden={handleToggleUiHidden}
         pokemonItems={atlas.items}
         activeType={activeType}
         onTypeChange={setActiveType}
@@ -275,61 +283,83 @@ function App() {
       />
 
       <div
-        className={`zoom-dock${loaderPhase === 'done' && !selectedTile && !creditsOpen ? ' zoom-dock--visible' : ''}`}
-        role="group"
-        aria-label="Zoom controls"
+        className={`bottom-left-dock${hudVisible ? ' bottom-left-dock--visible' : ''}${uiHidden ? ' bottom-left-dock--ui-hidden' : ''}`}
       >
-        <button
-          type="button"
-          className="zoom-dock-btn"
-          onClick={handleZoomOut}
-          disabled={zoomIdx === 0}
-          aria-label="Zoom out"
-          title="Zoom out"
+        <div
+          className={`zoom-dock${uiHidden ? ' zoom-dock--hidden' : ''}`}
+          role="group"
+          aria-label="Zoom controls"
+          aria-hidden={uiHidden}
         >
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            aria-hidden="true"
+          <button
+            type="button"
+            className="zoom-dock-btn"
+            onClick={handleZoomOut}
+            disabled={zoomIdx === 0}
+            aria-label="Zoom out"
+            title="Zoom out"
           >
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-        </button>
-        <span className="zoom-dock-sep" aria-hidden="true" />
-        <span className="zoom-dock-readout" aria-live="polite">
-          {zoom.toFixed(1)}×
-        </span>
-        <span className="zoom-dock-sep" aria-hidden="true" />
-        <button
-          type="button"
-          className="zoom-dock-btn"
-          onClick={handleZoomIn}
-          disabled={zoomIdx === ZOOM_STEPS.length - 1}
-          aria-label="Zoom in"
-          title="Zoom in"
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <span className="zoom-dock-sep" aria-hidden="true" />
+          <span className="zoom-dock-readout" aria-live="polite">
+            {zoom.toFixed(1)}×
+          </span>
+          <span className="zoom-dock-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className="zoom-dock-btn"
+            onClick={handleZoomIn}
+            disabled={zoomIdx === ZOOM_STEPS.length - 1}
+            aria-label="Zoom in"
+            title="Zoom in"
+          >
+            <svg
+              width="11"
+              height="11"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+        </div>
+
+        <a
+          href="https://aistudio-by-rd.vercel.app/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="social-x-btn"
+          aria-label="Visit RD Showcase"
+          title="Visit RD Showcase"
+          onClick={() => playTileTapSfx()}
         >
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <line x1="12" y1="5" x2="12" y2="19" />
-            <line x1="5" y1="12" x2="19" y2="12" />
-          </svg>
-        </button>
+          <img
+            src={theme === 'light' ? '/Light_logo.png' : '/Dark_logo.png'}
+            alt="RD Showcase"
+            className="social-x-avatar"
+            draggable={false}
+          />
+        </a>
       </div>
 
-      <div className={`bottom-actions${loaderPhase === 'done' && !selectedTile && !creditsOpen ? ' bottom-actions--visible' : ''}`}>
+      <div className={`bottom-actions${hudVisible && !uiHidden ? ' bottom-actions--visible' : ''}`}>
         <button
           type="button"
           className="theme-trigger"

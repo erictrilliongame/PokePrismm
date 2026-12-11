@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { Search, X } from 'lucide-react';
+import { Eye, EyeOff, Search, X } from 'lucide-react';
 import MegaMenu from '@/components/ui/mega-menu';
 import {
   TYPE_COLORS,
@@ -21,13 +21,15 @@ const formatTypesSubtitle = types => {
 
 const SearchHighlightBar = ({
   visible = false,
+  uiHidden = false,
+  onToggleUiHidden,
   pokemonItems = [],
   activeType = 'all',
   onTypeChange,
   onSelectPokemon,
   onClearHighlight,
   bgModes = [],
-  bgMode = 'lines',
+  bgMode = 'hex',
   onBgModeChange
 }) => {
   const [query, setQuery] = useState('');
@@ -88,42 +90,60 @@ const SearchHighlightBar = ({
   return (
     <>
       <div className={`hud-edge-fade hud-edge-fade--top${visible ? ' hud-edge-fade--visible' : ''}`} aria-hidden="true" />
-      <div className={`hud-edge-fade hud-edge-fade--bottom${visible ? ' hud-edge-fade--visible' : ''}`} aria-hidden="true" />
+      <div className={`hud-edge-fade hud-edge-fade--bottom${visible && !uiHidden ? ' hud-edge-fade--visible' : ''}`} aria-hidden="true" />
 
-      <header className={`pokeprism-hud${visible ? ' pokeprism-hud--visible' : ''}`}>
+      <header className={`pokeprism-hud${visible ? ' pokeprism-hud--visible' : ''}${uiHidden ? ' pokeprism-hud--ui-hidden' : ''}`}>
         <div className="pokeprism-brand">
           <h1 className="pokeprism-wordmark">PokéPrismm</h1>
         </div>
 
         <div className="pokeprism-top-right">
-          {bgModes.length > 0 ? (
-            <nav className="bg-switcher bg-switcher--visible" role="group" aria-label="Background style">
-              {bgModes.map(mode => {
-                const isActive = bgMode === mode.id;
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    className={`bg-switcher-btn${isActive ? ' bg-switcher-btn--active' : ''}`}
-                    aria-pressed={isActive}
-                    onClick={() => onBgModeChange?.(mode.id)}
-                  >
-                    {isActive ? (
-                      <motion.span
-                        layoutId="bgModeActivePill"
-                        className="bg-switcher-pill"
-                        transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                    <span className="bg-switcher-label">{mode.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          ) : null}
+          <div className="bg-switcher-group">
+            {bgModes.length > 0 && !uiHidden ? (
+              <nav className="bg-switcher bg-switcher--visible" role="group" aria-label="Background style">
+                {bgModes.map(mode => {
+                  const isActive = bgMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      className={`bg-switcher-btn${isActive ? ' bg-switcher-btn--active' : ''}`}
+                      aria-pressed={isActive}
+                      onClick={() => onBgModeChange?.(mode.id)}
+                    >
+                      {isActive ? (
+                        <motion.span
+                          layoutId="bgModeActivePill"
+                          className="bg-switcher-pill"
+                          transition={{ type: 'spring', stiffness: 460, damping: 34, mass: 0.72 }}
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                      <span className="bg-switcher-label">{mode.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            ) : null}
 
-          <div className="pokeprism-controls">
+            <button
+              type="button"
+              className={`ui-visibility-btn${uiHidden ? ' ui-visibility-btn--hidden-mode' : ''}`}
+              onClick={onToggleUiHidden}
+              aria-pressed={uiHidden}
+              aria-label={uiHidden ? 'Show UI controls' : 'Hide UI controls'}
+              title={uiHidden ? 'Show UI' : 'Hide UI'}
+            >
+              {uiHidden ? (
+                <EyeOff size={13} strokeWidth={2.1} aria-hidden="true" />
+              ) : (
+                <Eye size={13} strokeWidth={2.1} aria-hidden="true" />
+              )}
+            </button>
+          </div>
+
+          {!uiHidden ? (
+            <div className="pokeprism-controls">
             <div className="pokeprism-search-box">
               <Search className="pokeprism-search-icon" size={12} strokeWidth={2.2} aria-hidden="true" />
               <input
@@ -204,7 +224,8 @@ const SearchHighlightBar = ({
                 </div>
               </div>
             ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       </header>
     </>

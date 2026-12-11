@@ -554,7 +554,80 @@
   color: #6d3a4b;
 }
 
+.pokemon-back-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .pokemon-back-btn {
+    position: fixed;
+    top: 16px;
+    left: 20px;
+    z-index: 48;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 30px;
+    box-sizing: border-box;
+    padding: 0 11px 0 9px;
+    border-radius: 9999px;
+    background: var(--ui-bg);
+    backdrop-filter: var(--ui-blur);
+    -webkit-backdrop-filter: var(--ui-blur);
+    border: 1px solid var(--ui-border);
+    box-shadow: var(--ui-shadow), var(--ui-inner-rim);
+    color: var(--ui-text);
+    font-family: var(--font-ui);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+    outline: none;
+    cursor: none;
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+    pointer-events: none;
+    transition:
+      opacity 0.24s ease,
+      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 0.18s ease,
+      background-color 0.18s ease;
+  }
+
+  .pokemon-back-btn--visible {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    pointer-events: auto;
+  }
+
+  .pokemon-back-btn:hover {
+    border-color: var(--ui-border-strong);
+  }
+
+  .pokemon-back-btn:active {
+    transform: scale(0.95);
+  }
+
+  .pokemon-back-btn:focus-visible {
+    outline: none;
+    border-color: var(--ui-accent);
+    box-shadow:
+      0 0 0 2px var(--ui-accent-soft),
+      var(--ui-shadow);
+  }
+}
+
 @media (max-width: 680px) {
+  .pokemon-back-btn {
+    top: 10px;
+    left: 12px;
+    height: 28px;
+    gap: 4.5px;
+    padding: 0 10px 0 8px;
+    font-size: 10.5px;
+  }
+
   .pokemon-collection-wrap {
     top: 10px;
     right: 12px;
