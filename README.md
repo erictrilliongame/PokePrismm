@@ -1,11 +1,32 @@
-<div align="center">
+# PokéPrism
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+A simple, interactive Pokémon gallery where you can browse Pokémon on a smooth canvas, open any of them as a 3D holographic card, and download the card as a PNG.
 
-  <h1>Built with AI Studio</h2>
+## What you can do
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Explore the grid** — Pan around, zoom in/out, and hover over Pokémon across the canvas.
+- **Switch backgrounds** — Choose between `Lines`, `Hex`, `Cubes`, and `Glass` canvas styles.
+- **Search & filter** — Find any Pokémon by name or Pokédex ID, or filter the gallery by elemental type.
+- **Inspect 3D cards** — Click any Pokémon to view its interactive 3D card, tilt it, flip it, switch card editions or forms, and save it as a PNG.
+- **Themes & audio** — Switch between Dark Mode and Light Mode (styled with Sanzo Wada's Old Rose palette) and toggle subtle sound effects.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Run locally
 
-</div>
+```bash
+npm install
+npm run dev
+```
+
+To build for production:
+
+```bash
+npm run build
+```
+
+## Built with
+
+React, Vite, Three.js, Tailwind CSS, Framer Motion, Lucide Icons, and [PokéAPI](https://pokeapi.co/).
+
+## Disclaimer
+
+PokéPrism is an unofficial, non-commercial fan project made for learning and creative coding. Pokémon, character names, and official artwork belong to © Pokémon / Nintendo / Creatures Inc. / GAME FREAK inc.

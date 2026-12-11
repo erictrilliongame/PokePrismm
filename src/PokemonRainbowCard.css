@@ -1,0 +1,118 @@
+.prc-card {
+  --hc-w: 360px;
+  --hc-ratio: 0.715;
+  --hc-radius: 22px;
+
+  position: relative;
+  display: inline-block;
+  width: var(--hc-w);
+  max-width: 92vw;
+  aspect-ratio: var(--hc-ratio);
+  border-radius: var(--hc-radius);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.prc-card__shadow {
+  position: absolute;
+  inset: 6% 2% -10%;
+  border-radius: calc(var(--hc-radius) + 12px);
+  background: radial-gradient(
+    ellipse at 50% 54%,
+    rgba(0, 0, 0, 0.56) 0%,
+    rgba(0, 0, 0, 0.28) 48%,
+    rgba(0, 0, 0, 0) 76%
+  );
+  pointer-events: none;
+  will-change: transform;
+}
+
+:root[data-theme='light'] .prc-card__shadow {
+  display: none;
+}
+
+.prc-card__rotor {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.prc-card__face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--hc-radius);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: rotateY(0deg) translateZ(0.2px);
+}
+
+.prc-card__face--back {
+  background: #14111b;
+  transform: rotateY(180deg) translateZ(0.2px);
+}
+
+.prc-card__front-rainbow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      118deg,
+      rgba(255, 255, 255, 0) 14%,
+      rgba(255, 118, 200, 0.22) 28%,
+      rgba(120, 226, 255, 0.22) 44%,
+      rgba(253, 224, 92, 0.18) 58%,
+      rgba(167, 139, 250, 0.22) 74%,
+      rgba(255, 255, 255, 0) 88%
+    );
+  background-size: 230% 230%;
+  background-position: var(--prc-gx, 50%) var(--prc-gy, 50%);
+  mix-blend-mode: screen;
+  opacity: calc(0.18 + var(--prc-glare, 0) * 0.82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  will-change: opacity, background-position;
+}
+
+.prc-card__glare {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at var(--prc-gx, 50%) var(--prc-gy, 35%),
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.06) 30%,
+    rgba(255, 255, 255, 0) 64%
+  );
+  mix-blend-mode: screen;
+  opacity: var(--prc-glare, 0);
+  will-change: opacity;
+}
+
+.prc-card__face img.prc-card__raw-img,
+.prc-card__face canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.prc-card__face img.prc-card__raw-img {
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.prc-card__face canvas {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.prc-card[data-ready] .prc-card__face canvas {
+  opacity: 1;
+}

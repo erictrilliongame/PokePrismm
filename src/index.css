@@ -1,0 +1,192 @@
+@import "tailwindcss";
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root {
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+
+  /* Sanzo Wada Dark Palette: Old Rose (長春色) + Dull Violet Black (褐色・勝色) */
+  --bg-page: #171321;
+  --ui-bg: rgba(28, 23, 39, 0.9);
+  --ui-track: rgba(28, 23, 39, 0.9);
+  --ui-dropdown-bg: rgba(25, 21, 36, 0.96);
+  --ui-bg-hover: rgba(196, 90, 121, 0.14);
+  --ui-pill-hover-bg: rgba(196, 90, 121, 0.16);
+  --ui-pill-hover-border: rgba(212, 135, 159, 0.24);
+
+  /* Old Rose active pill */
+  --ui-active-bg: linear-gradient(180deg, #bf5473 0%, #a33d5b 100%);
+  --ui-active-border: rgba(224, 144, 169, 0.5);
+  --ui-active-shadow:
+    0 0 20px rgba(191, 84, 115, 0.34),
+    0 2px 10px rgba(8, 5, 14, 0.44),
+    inset 0 1px 0 rgba(255, 226, 236, 0.3);
+  --ui-active-text: #ffffff;
+
+  /* Borders, specular rims & elevation */
+  --ui-border: rgba(212, 135, 159, 0.2);
+  --ui-border-strong: rgba(212, 135, 159, 0.38);
+  --ui-divider: rgba(212, 135, 159, 0.14);
+  --ui-inner-rim: inset 0 1px 0 rgba(255, 228, 238, 0.08), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+  --ui-shadow:
+    0 10px 26px rgba(7, 4, 13, 0.54),
+    0 2px 6px rgba(7, 4, 13, 0.36);
+  --ui-popover-shadow:
+    0 22px 54px rgba(7, 4, 13, 0.68),
+    0 6px 18px rgba(7, 4, 13, 0.44);
+  --ui-blur: blur(22px) saturate(155%);
+
+  /* Typography hierarchy */
+  --ui-text: #f6eef2;
+  --ui-text-secondary: #cfc1cf;
+  --ui-text-muted: #96859e;
+  --ui-section-label: #a38fa8;
+  --ui-wordmark-color: #f6e9ef;
+  --ui-row-hover: rgba(196, 90, 121, 0.13);
+  --ui-row-active: rgba(181, 75, 106, 0.24);
+
+  /* Accents & edge fades */
+  --ui-accent: #d46c8b;
+  --ui-accent-soft: rgba(196, 90, 121, 0.18);
+  --edge-fade-top: rgba(23, 19, 33, 0.9);
+  --edge-fade-mid: rgba(23, 19, 33, 0.44);
+  --ui-wordmark-shadow: 0 2px 14px rgba(8, 5, 14, 0.78);
+}
+
+:root[data-theme='light'] {
+  /* Sanzo Wada Light Palette: Old Rose (長春色) + White (白色) */
+  --bg-page: #ffffff;
+  --ui-bg: rgba(255, 255, 255, 0.93);
+  --ui-track: rgba(255, 255, 255, 0.93);
+  --ui-dropdown-bg: rgba(255, 255, 255, 0.97);
+  --ui-bg-hover: rgba(179, 75, 105, 0.08);
+  --ui-pill-hover-bg: rgba(179, 75, 105, 0.09);
+  --ui-pill-hover-border: rgba(179, 75, 105, 0.18);
+
+  /* Old Rose active pill on White */
+  --ui-active-bg: linear-gradient(180deg, #b84e6c 0%, #9f3a58 100%);
+  --ui-active-border: rgba(159, 58, 88, 0.92);
+  --ui-active-shadow:
+    0 4px 14px rgba(173, 68, 99, 0.26),
+    0 1px 3px rgba(159, 58, 88, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  --ui-active-text: #ffffff;
+
+  --ui-border: rgba(179, 75, 105, 0.21);
+  --ui-border-strong: rgba(179, 75, 105, 0.4);
+  --ui-divider: rgba(179, 75, 105, 0.14);
+  --ui-inner-rim: inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(179, 75, 105, 0.05);
+  --ui-shadow:
+    0 8px 24px rgba(135, 48, 74, 0.09),
+    0 2px 6px rgba(135, 48, 74, 0.05);
+  --ui-popover-shadow:
+    0 20px 50px rgba(135, 48, 74, 0.13),
+    0 5px 16px rgba(135, 48, 74, 0.07);
+  --ui-blur: blur(22px) saturate(155%);
+
+  --ui-text: #281a22;
+  --ui-text-secondary: #5d4552;
+  --ui-text-muted: #967d8a;
+  --ui-section-label: #a3697b;
+  --ui-wordmark-color: #9e3b58;
+  --ui-row-hover: rgba(179, 75, 105, 0.08);
+  --ui-row-active: rgba(179, 75, 105, 0.14);
+
+  --ui-accent: #ad4563;
+  --ui-accent-soft: rgba(179, 75, 105, 0.11);
+  --edge-fade-top: rgba(255, 255, 255, 0.94);
+  --edge-fade-mid: rgba(255, 255, 255, 0.5);
+  --ui-wordmark-shadow: 0 1px 10px rgba(255, 255, 255, 0.95);
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-page);
+  color: var(--ui-text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.35s ease, color 0.35s ease;
+  cursor: none !important;
+}
+
+*,
+*::before,
+*::after {
+  cursor: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+:root.theme-transitioning *,
+:root.theme-transitioning,
+:root.theme-transitioning body,
+:root.theme-transitioning #root {
+  transition: none !important;
+}
+
+/* Shared PokéBall hover name capsule */
+.pokeball-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  pointer-events: none;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  box-sizing: border-box;
+  padding: 0 10px 0 8px;
+  border-radius: 9999px;
+  background: var(--ui-bg);
+  backdrop-filter: var(--ui-blur);
+  -webkit-backdrop-filter: var(--ui-blur);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--ui-shadow), var(--ui-inner-rim);
+  color: var(--ui-text);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pokeball-label--visible {
+  opacity: 1;
+}
+
+.pokeball-label-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.pokeball-label-name {
+  color: var(--ui-text);
+}
