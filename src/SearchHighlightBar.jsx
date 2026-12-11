@@ -92,7 +92,7 @@ const SearchHighlightBar = ({
 
       <header className={`pokeprism-hud${visible ? ' pokeprism-hud--visible' : ''}`}>
         <div className="pokeprism-brand">
-          <h1 className="pokeprism-wordmark">PokéPrism</h1>
+          <h1 className="pokeprism-wordmark">PokéPrismm</h1>
         </div>
 
         <div className="pokeprism-top-right">

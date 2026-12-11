@@ -167,7 +167,7 @@ export default function GalleryCanvas({
       spotX: 0,
       spotY: 0,
       spotPower: 0,
-      drag: { active: false, startX: 0, startY: 0, lastX: 0, lastY: 0, lastTime: 0, moved: false }
+      drag: { active: false, pointerId: null, startX: 0, startY: 0, lastX: 0, lastY: 0, lastTime: 0, moved: false }
     };
 
     let dwellTimer = 0;
@@ -708,12 +708,14 @@ export default function GalleryCanvas({
         return;
       }
       if (state.drag.active) {
+        if (state.drag.pointerId != null && event.pointerId !== state.drag.pointerId) return;
         hideLabel();
         const nowMove = performance.now();
         const dtMove = Math.max(4, nowMove - (state.drag.lastTime || nowMove - 16)) / 1000;
         const dx = spot.x - state.drag.lastX;
         const dy = spot.y - state.drag.lastY;
-        if (!state.drag.moved && Math.hypot(spot.x - state.drag.startX, spot.y - state.drag.startY) > 5) {
+        const moveThreshold = event.pointerType === 'touch' ? 9 : 5;
+        if (!state.drag.moved && Math.hypot(spot.x - state.drag.startX, spot.y - state.drag.startY) > moveThreshold) {
           state.drag.moved = true;
         }
         if (state.drag.moved) {
@@ -749,7 +751,9 @@ export default function GalleryCanvas({
 
     const onDown = event => {
       const s = settingsRef.current;
-      if (s.modalOpen || !state.revealFinished || event.button !== 0 || reduce) return;
+      if (s.modalOpen || !state.revealFinished) return;
+      if (event.pointerType !== 'touch' && event.button !== 0) return;
+      if (state.drag.active) return;
       if (
         event.target instanceof Element &&
         event.target.closest('a, button, input, textarea, select, label, [role="button"], [role="dialog"]')
@@ -763,6 +767,7 @@ export default function GalleryCanvas({
       const spotY = event.clientY - rect.top;
       if (spotX < 0 || spotY < 0 || spotX > state.width || spotY > state.height) return;
       state.drag.active = true;
+      state.drag.pointerId = event.pointerId;
       state.zoomTarget = state.zoomCurrent;
       state.drag.startX = spotX;
       state.drag.startY = spotY;
@@ -779,9 +784,11 @@ export default function GalleryCanvas({
 
     const onUp = event => {
       if (!state.drag.active) return;
+      if (state.drag.pointerId != null && event.pointerId !== state.drag.pointerId) return;
       const wasDrag = state.drag.moved;
       const staleDrag = performance.now() - state.drag.lastTime > 90;
       state.drag.active = false;
+      state.drag.pointerId = null;
       if (staleDrag) {
         state.vx = 0;
         state.vy = 0;
@@ -793,6 +800,16 @@ export default function GalleryCanvas({
         const tile = getTileAtPoint(spot.x, spot.y, true);
         if (tile) s.onTileClick?.(tile);
       }
+      wake();
+    };
+
+    const onCancel = event => {
+      if (!state.drag.active) return;
+      if (state.drag.pointerId != null && event.pointerId !== state.drag.pointerId) return;
+      state.drag.active = false;
+      state.drag.pointerId = null;
+      state.vx = 0;
+      state.vy = 0;
       wake();
     };
 
@@ -823,7 +840,7 @@ export default function GalleryCanvas({
     window.addEventListener('pointermove', onMove, { passive: true });
     container.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
+    window.addEventListener('pointercancel', onCancel);
     container.addEventListener('wheel', onWheel, { passive: false });
     document.documentElement.addEventListener('pointerleave', onLeave);
     window.addEventListener('blur', onLeave);
@@ -845,7 +862,7 @@ export default function GalleryCanvas({
       window.removeEventListener('pointermove', onMove);
       container.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       container.removeEventListener('wheel', onWheel);
       document.documentElement.removeEventListener('pointerleave', onLeave);
       window.removeEventListener('blur', onLeave);

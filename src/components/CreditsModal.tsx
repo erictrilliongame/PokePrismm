@@ -133,7 +133,7 @@ const CreditsModal = ({
                   id="credits-modal-title"
                   className="m-0 shrink-0 font-[family-name:var(--font-display)] text-[15.5px] font-bold leading-none tracking-[-0.02em] text-[#f6e9ef] light:text-[#9e3b58]"
                 >
-                  PokéPrism
+                  PokéPrismm
                 </h2>
                 <span
                   aria-hidden="true"
@@ -184,7 +184,7 @@ const CreditsModal = ({
                   </h3>
                   <div className="space-y-2 rounded-[12px] border border-[#d4879f]/14 bg-[#241e33]/65 px-4 py-3 text-[11.5px] leading-[1.6] text-[#d6cad6] light:border-[#b34b69]/14 light:bg-[#faf6f8] light:text-[#4b3742]">
                     <p className="m-0">
-                      PokéPrism is an unofficial, non-commercial fan project
+                      PokéPrismm is an unofficial, non-commercial fan project
                       built strictly for creative coding and portfolio showcase
                       purposes. It is not affiliated with, endorsed, or
                       sponsored by The Pokémon Company, Nintendo, Creatures

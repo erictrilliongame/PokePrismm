@@ -1052,12 +1052,14 @@ export const Cubes = ({
         return;
       }
       if (drag.active) {
+        if (drag.pointerId != null && event.pointerId !== drag.pointerId) return;
         hideLabel();
         const nowMove = performance.now();
         const dtMove = Math.max(4, nowMove - (drag.lastTime || nowMove - 16)) / 1000;
         const dx = spot.x - drag.lastX;
         const dy = spot.y - drag.lastY;
-        if (!drag.moved && Math.hypot(spot.x - drag.startX, spot.y - drag.startY) > 5) {
+        const moveThreshold = event.pointerType === 'touch' ? 9 : 5;
+        if (!drag.moved && Math.hypot(spot.x - drag.startX, spot.y - drag.startY) > moveThreshold) {
           drag.moved = true;
         }
         if (drag.moved) {
@@ -1083,7 +1085,9 @@ export const Cubes = ({
 
     const onPointerDown = event => {
       const s = settingsRef.current;
-      if (s.modalOpen || !revealFinished || event.button !== 0 || reduce) return;
+      if (s.modalOpen || !revealFinished) return;
+      if (event.pointerType !== 'touch' && event.button !== 0) return;
+      if (drag.active) return;
       if (
         event.target instanceof Element &&
         event.target.closest('a, button, input, textarea, select, label, [role="button"], [role="dialog"]')
@@ -1097,6 +1101,7 @@ export const Cubes = ({
       const spotY = event.clientY - rect.top;
       if (spotX < 0 || spotY < 0 || spotX > view.width || spotY > view.height) return;
       drag.active = true;
+      drag.pointerId = event.pointerId;
       zoomTarget = zoomCurrent;
       drag.startX = spotX;
       drag.startY = spotY;
@@ -1113,9 +1118,11 @@ export const Cubes = ({
 
     const onPointerUp = event => {
       if (!drag.active) return;
+      if (drag.pointerId != null && event.pointerId !== drag.pointerId) return;
       const wasDrag = drag.moved;
       const staleDrag = performance.now() - drag.lastTime > 90;
       drag.active = false;
+      drag.pointerId = null;
       if (staleDrag) {
         pan.vx = 0;
         pan.vy = 0;
@@ -1128,6 +1135,16 @@ export const Cubes = ({
         const tile = getTileAtPoint(spot.x, spot.y, true);
         if (tile) s.onTileClick?.(tile);
       }
+      wake();
+    };
+
+    const onPointerCancel = event => {
+      if (!drag.active) return;
+      if (drag.pointerId != null && event.pointerId !== drag.pointerId) return;
+      drag.active = false;
+      drag.pointerId = null;
+      pan.vx = 0;
+      pan.vy = 0;
       wake();
     };
 
@@ -1171,7 +1188,7 @@ export const Cubes = ({
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     container.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     container.addEventListener('wheel', onWheel, { passive: false });
     document.documentElement.addEventListener('pointerleave', onPointerLeave);
     document.addEventListener('visibilitychange', onVisibility);
@@ -1199,7 +1216,7 @@ export const Cubes = ({
       window.removeEventListener('pointermove', onPointerMove);
       container.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
       container.removeEventListener('wheel', onWheel);
       document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibility);

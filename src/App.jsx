@@ -13,8 +13,8 @@ import { ATLAS_COLS, ATLAS_ROWS, buildPokemonAtlas } from './pokemonAtlas';
 
 const ZOOM_STEPS = [1, 1.5, 2.2, 3.2];
 const BG_MODES = [
-  { id: 'lines', label: 'Lines' },
   { id: 'hex', label: 'Hex' },
+  { id: 'lines', label: 'Lines' },
   { id: 'cubes', label: 'Cubes' },
   { id: 'glass', label: 'Glass' }
 ];
@@ -38,7 +38,7 @@ function App() {
   const [highlightedId, setHighlightedId] = useState(null);
   const [focusNonce, setFocusNonce] = useState(0);
   const [zoomIdx, setZoomIdx] = useState(0);
-  const [bgMode, setBgMode] = useState('lines');
+  const [bgMode, setBgMode] = useState('hex');
   const [theme, setTheme] = useState('dark');
   const [muted, setMuted] = useState(isSoundMuted);
   const pointerRef = useRef({ x: 0, y: 0, inside: false });

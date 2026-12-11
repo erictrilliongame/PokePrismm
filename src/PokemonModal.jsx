@@ -12,6 +12,7 @@ import {
   playRareSparkleChime
 } from './soundEffects';
 import ThreeCardFlight from './ThreeCardFlight';
+import { shouldDismissModalOnBackdropClick } from '@/lib/modalDismissGuard';
 import './PokemonModal.css';
 
 const detailsCache = new Map();
@@ -175,6 +176,8 @@ const PokemonModal = ({
   const savedTimerRef = useRef(0);
   const menuCloseTimerRef = useRef(0);
   const menuHoverOpenedRef = useRef(false);
+  const openedAtRef = useRef(0);
+  const backdropPointerDownRef = useRef(false);
 
   const closeMenuNow = useCallback(() => {
     window.clearTimeout(menuCloseTimerRef.current);
@@ -222,7 +225,7 @@ const PokemonModal = ({
   };
 
   const startClose = useCallback(() => {
-    if (!selection || phase === 'closing') return;
+    if (!selection || phase !== 'ready') return;
     closeMenuNow();
     onCardHoverChange?.(false);
     onClosingStart?.();
@@ -276,6 +279,15 @@ const PokemonModal = ({
     return () => clearTimeout(timer);
   }, [phase, flight]);
 
+  // Safety fallback: ensure mobile devices never get stuck in 'opening' if WebGL/RAF is throttled
+  useEffect(() => {
+    if (!selection || phase !== 'opening') return undefined;
+    const fallback = setTimeout(() => {
+      setPhase('ready');
+    }, 950);
+    return () => clearTimeout(fallback);
+  }, [selection, phase]);
+
   useLayoutEffect(() => {
     clearTimeout(savedTimerRef.current);
     savedTimerRef.current = 0;
@@ -317,6 +329,8 @@ const PokemonModal = ({
     setActivePokemonId(selection.item.id);
     setCardData(null);
     setDownloadState('idle');
+    openedAtRef.current = performance.now();
+    backdropPointerDownRef.current = false;
     setPhase('opening');
 
     let layoutAlive = true;
@@ -542,7 +556,25 @@ const PokemonModal = ({
 
       <div
         className="pokemon-modal-backdrop"
-        onClick={() => {
+        onPointerDown={event => {
+          backdropPointerDownRef.current = event.target === event.currentTarget;
+        }}
+        onPointerCancel={() => {
+          backdropPointerDownRef.current = false;
+        }}
+        onClick={event => {
+          const startedOnBackdrop = backdropPointerDownRef.current;
+          backdropPointerDownRef.current = false;
+          if (
+            !shouldDismissModalOnBackdropClick({
+              phase,
+              pointerStartedOnBackdrop: startedOnBackdrop,
+              targetIsBackdrop: event.target === event.currentTarget,
+              elapsedSinceOpenMs: performance.now() - openedAtRef.current
+            })
+          ) {
+            return;
+          }
           if (menuOpen) closeMenuNow();
           else startClose();
         }}
