@@ -12,6 +12,7 @@ import {
   playCardFlipWhoosh,
   playRareSparkleChime
 } from './soundEffects';
+import { ImageGenerationLoader } from '@/components/ui/image-generation-loader';
 import ThreeCardFlight from './ThreeCardFlight';
 import { shouldDismissModalOnBackdropClick } from '@/lib/modalDismissGuard';
 import './PokemonModal.css';
@@ -19,6 +20,7 @@ import './PokemonModal.css';
 const detailsCache = new Map();
 const inflightCache = new Map();
 const artworkImgCache = new Map();
+const pendingArtwork = new Set();
 
 const COLLECTION_MINIMAL_LABELS = {
   'sir-ex': { label: 'SIR ex', code: 'SVP' },
@@ -132,10 +134,14 @@ export const prefetchPokemonDetails = item => {
     fetchPokemonDetails(item.id).catch(() => {});
   }
   prefetchPokemonRainbowCard(item.id, 'sir-ex', item.formattedName);
-  if (item.artworkUrl && !artworkImgCache.has(item.artworkUrl)) {
+  if (item.artworkUrl && !artworkImgCache.has(item.artworkUrl) && !pendingArtwork.has(item.artworkUrl)) {
+    pendingArtwork.add(item.artworkUrl);
     const img = new Image();
+    img.onerror = () => pendingArtwork.delete(item.artworkUrl);
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      pendingArtwork.delete(item.artworkUrl);
+      if (artworkImgCache.size >= 48) artworkImgCache.delete(artworkImgCache.keys().next().value);
       if (img.naturalWidth > 0) artworkImgCache.set(item.artworkUrl, img);
     };
     img.src = item.artworkUrl;
@@ -150,18 +156,30 @@ const getCardDimensions = () => {
   return { width, height, vw, vh };
 };
 
+function CardArtwork({ src, preview, name, visible }) {
+  const [status, setStatus] = useState('loading');
+  return (
+    <>
+      <div className="pokemon-artwork-wrap" data-art={status} aria-busy={status === 'loading'}>
+        {status !== 'ready' && preview && <img className="art-preview" src={preview} alt="" />}
+        {status !== 'failed' && (
+          <img className="pokemon-artwork-img" src={src} alt={name} draggable={false}
+            crossOrigin="anonymous" decoding="async"
+            onLoad={() => setStatus('ready')} onError={() => setStatus('failed')} />
+        )}
+      </div>
+      {visible && <ImageGenerationLoader ready={status !== 'loading'} />}
+    </>
+  );
+}
+
 const PokemonModal = ({
   selection,
   lightMode = false,
   onClose,
-  onClosingStart,
-  onCardHoverChange,
-  onCardFlipChange,
-  loaderPhase,
-  getDockTarget,
-  onDockComplete
+  onClosingStart
 }) => {
-  const [phase, setPhase] = useState('idle'); // 'idle' | 'opening' | 'ready' | 'closing'
+  const [phase, setPhase] = useState('idle'); // 'idle' | 'opening' | 'ready' | 'closing' | 'returning'
   const [flight, setFlight] = useState(null);
   const [flipped, setFlipped] = useState(false);
   const [collectionId, setCollectionId] = useState(CARD_COLLECTIONS[0].id);
@@ -170,7 +188,7 @@ const PokemonModal = ({
   const [menuOpen, setMenuOpen] = useState(false);
   const [details, setDetails] = useState(null);
   const [downloadState, setDownloadState] = useState('idle');
-  const [imgSrc, setImgSrc] = useState('');
+  const [preview, setPreview] = useState('');
   const [dims, setDims] = useState(getCardDimensions);
   const stageRef = useRef(null);
   const flightSeqRef = useRef(0);
@@ -228,10 +246,15 @@ const PokemonModal = ({
   const startClose = useCallback(() => {
     if (!selection || phase !== 'ready') return;
     closeMenuNow();
-    onCardHoverChange?.(false);
     onClosingStart?.();
-    setPhase('closing');
 
+    // Keep the live light-theme face throughout the return. Avoid a second
+    // texture upload and a handoff to the WebGL flight on the first frame.
+    if (lightMode && stageRef.current?.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setPhase('returning');
+      return;
+    }
+    setPhase('closing');
     const { offsetX, offsetY } = measureStageOffsets();
     const cachedImg = artworkImgCache.get(selection.item.artworkUrl) || null;
     const resolvedDetails = details || detailsCache.get(selection.item.id) || { id: selection.item.id, types: selection.item.types || [], genus: '' };
@@ -240,7 +263,6 @@ const PokemonModal = ({
     flightSeqRef.current += 1;
     setFlight({
       id: flightSeqRef.current,
-      mode: 'close',
       item: selection.item,
       rect: selection.rect,
       details: resolvedDetails,
@@ -253,41 +275,37 @@ const PokemonModal = ({
       lightMode,
       customBackCanvas: flipped ? getCachedRainbowCardCanvas(backTargetId, collectionId) : null
     });
-  }, [selection, phase, details, dims, flipped, lightMode, activePokemonId, collectionId, closeMenuNow, onClosingStart, onCardHoverChange]);
+  }, [selection, phase, details, dims, flipped, lightMode, activePokemonId, collectionId, closeMenuNow, onClosingStart]);
+
+  useLayoutEffect(() => {
+    if (phase !== 'returning' || !selection) return;
+    const stage = stageRef.current;
+    const bounds = stage.getBoundingClientRect();
+    const tile = selection.rect;
+    const dx = tile.left + tile.size / 2 - bounds.left - bounds.width / 2;
+    const dy = tile.top + tile.size / 2 - bounds.top - bounds.height / 2;
+    const destination = `translate3d(${dx}px, ${dy}px, 0) scale(${tile.size / bounds.width}, ${tile.size / bounds.height})`;
+    const motion = stage.animate([
+      { transform: 'translate3d(0,0,0) scale(1,1)', opacity: 1 },
+      { offset: 0.66, opacity: 1 },
+      { transform: destination, opacity: 0 }
+    ], { duration: 500, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+    motion.onfinish = onClose;
+    return () => {
+      motion.onfinish = null;
+      motion.cancel();
+    };
+  }, [phase, selection, onClose]);
 
   const handleFlightComplete = useCallback(
     finishedJob => {
       if (finishedJob.id !== flightSeqRef.current) return;
-      if (finishedJob.mode === 'open') {
-        setPhase('ready');
-      } else if (finishedJob.mode === 'close') {
-        setFlight(null);
-        setPhase('idle');
-        onCardFlipChange?.(false);
-        onCardHoverChange?.(false);
-        onClose();
-      }
-    },
-    [onClose, onCardFlipChange, onCardHoverChange]
-  );
-
-  // Smooth crossfade overlap: DOM card fades in over 140ms on top of Three.js before clearing Three.js
-  useEffect(() => {
-    if (phase !== 'ready' || !flight || flight.mode !== 'open') return undefined;
-    const timer = setTimeout(() => {
       setFlight(null);
-    }, 160);
-    return () => clearTimeout(timer);
-  }, [phase, flight]);
-
-  // Safety fallback: ensure mobile devices never get stuck in 'opening' if WebGL/RAF is throttled
-  useEffect(() => {
-    if (!selection || phase !== 'opening') return undefined;
-    const fallback = setTimeout(() => {
-      setPhase('ready');
-    }, 950);
-    return () => clearTimeout(fallback);
-  }, [selection, phase]);
+      setPhase('idle');
+      onClose();
+    },
+    [onClose]
+  );
 
   useLayoutEffect(() => {
     clearTimeout(savedTimerRef.current);
@@ -306,24 +324,23 @@ const PokemonModal = ({
     }
 
     const nextDims = getCardDimensions();
-    const cachedImg = artworkImgCache.get(selection.item.artworkUrl) || null;
     const cachedDetails = detailsCache.get(selection.item.id) || {
       id: selection.item.id,
       types: selection.item.types || [],
       genus: ''
     };
-    let instantArtworkSrc = selection.item.artworkUrl;
-    if (!cachedImg && selection.tileCanvas) {
+    let instantArtworkSrc = '';
+    if (selection.tileCanvas) {
       try {
         instantArtworkSrc = selection.tileCanvas.toDataURL();
       } catch {
-        instantArtworkSrc = selection.item.artworkUrl;
+        instantArtworkSrc = '';
       }
     }
 
     setDims(nextDims);
     setDetails(cachedDetails);
-    setImgSrc(instantArtworkSrc);
+    setPreview(instantArtworkSrc);
     setFlipped(false);
     setMenuOpen(false);
     setCollectionId(CARD_COLLECTIONS[0].id);
@@ -332,49 +349,40 @@ const PokemonModal = ({
     setDownloadState('idle');
     openedAtRef.current = performance.now();
     backdropPointerDownRef.current = false;
-    setPhase('opening');
-
-    let layoutAlive = true;
-    if (!cachedImg && selection.item.artworkUrl) {
-      const hiResImg = new Image();
-      hiResImg.crossOrigin = 'anonymous';
-      hiResImg.onload = () => {
-        if (hiResImg.naturalWidth > 0) {
-          artworkImgCache.set(selection.item.artworkUrl, hiResImg);
-          if (layoutAlive) {
-            setImgSrc(selection.item.artworkUrl);
-            setFlight(prev => (prev && prev.mode === 'open' ? { ...prev, artworkImg: hiResImg } : prev));
-          }
-        }
-      };
-      hiResImg.src = selection.item.artworkUrl;
+    // Fly the real DOM face in, so the loader and tilt share the same bounds
+    // throughout the flight and a cached image never flashes before the sweep.
+    const stage = stageRef.current;
+    let arrival;
+    if (stage?.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setPhase('opening');
+      const from = selection.rect;
+      const to = stage.getBoundingClientRect();
+      const dx = from.left + from.size / 2 - to.left - to.width / 2;
+      const dy = from.top + from.size / 2 - to.top - to.height / 2;
+      const keyframes = Array.from({ length: 17 }, (_, step) => {
+        const time = step / 16;
+        const remaining = (1 - time) ** 3;
+        const arc = Math.sin(time * Math.PI);
+        const scaleX = 1 + (from.size / to.width - 1) * remaining;
+        const scaleY = 1 + (from.size / to.height - 1) * remaining;
+        return {
+          transform: `perspective(1100px) translate3d(${dx * remaining}px, ${dy * remaining}px, ${arc * 75}px)
+            rotateX(${arc * 7}deg) rotateY(${arc * -10}deg) scale(${scaleX}, ${scaleY})`,
+          opacity: Math.min(1, 0.65 + time * 2)
+        };
+      });
+      arrival = stage.animate(keyframes, { duration: 430 });
+      arrival.onfinish = () => setPhase('ready');
+    } else {
+      setPhase('ready');
     }
-
-    const { offsetX, offsetY } = measureStageOffsets();
-
-    flightSeqRef.current += 1;
-    setFlight({
-      id: flightSeqRef.current,
-      mode: 'open',
-      item: selection.item,
-      rect: selection.rect,
-      details: cachedDetails,
-      artworkImg: cachedImg || selection.tileCanvas || null,
-      cardW: nextDims.width,
-      cardH: nextDims.height,
-      targetCenterOffsetX: offsetX,
-      targetCenterOffsetY: offsetY,
-      startFlipped: false,
-      lightMode
-    });
-
     const onResize = () => setDims(getCardDimensions());
     window.addEventListener('resize', onResize);
     return () => {
-      layoutAlive = false;
+      arrival?.cancel();
       window.removeEventListener('resize', onResize);
     };
-  }, [selection, lightMode]);
+  }, [selection]);
 
   useEffect(
     () => () => {
@@ -397,15 +405,12 @@ const PokemonModal = ({
         .then(data => {
           if (active) {
             setDetails(data);
-            if (targetId === selection.item.id) {
-              setFlight(prev => (prev && prev.mode === 'open' ? { ...prev, details: data } : prev));
-            }
           }
         })
         .catch(() => {});
     }
 
-    fetchPokemonCardData(targetId)
+    fetchPokemonCardData(targetId, targetId === selection.item.id ? selection.item.formattedName : undefined)
       .then(data => {
         if (active) setCardData(prev => ({ ...data, varieties: prev?.varieties?.length ? prev.varieties : data.varieties }));
       })
@@ -450,9 +455,6 @@ const PokemonModal = ({
       <ThreeCardFlight
         flight={flight}
         onFlightComplete={handleFlightComplete}
-        loaderPhase={loaderPhase}
-        getDockTarget={getDockTarget}
-        onDockComplete={onDockComplete}
       />
     );
   }
@@ -472,7 +474,7 @@ const PokemonModal = ({
   const resolvedFrontArtwork =
     targetId !== item.id || activeCollection.shiny
       ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${activeCollection.shiny ? 'shiny/' : ''}${targetId}.png`
-      : imgSrc || item.artworkUrl;
+      : item.artworkUrl;
 
   const selectCollection = nextCollectionId => {
     setCollectionId(nextCollectionId);
@@ -481,18 +483,15 @@ const PokemonModal = ({
     if (!flipped) {
       playCardFlipWhoosh();
       setFlipped(true);
-      onCardFlipChange?.(true);
     }
   };
 
   const selectVariety = nextId => {
     setActivePokemonId(nextId);
-    setImgSrc(`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${nextId}.png`);
     closeMenuNow();
     if (!flipped) {
       playCardFlipWhoosh();
       setFlipped(true);
-      onCardFlipChange?.(true);
     }
   };
 
@@ -520,20 +519,8 @@ const PokemonModal = ({
         ) : null}
       </div>
 
-      <div className="pokemon-artwork-wrap">
-        <img
-          src={resolvedFrontArtwork}
-          alt={displayName}
-          className="pokemon-artwork-img"
-          onError={e => {
-            if (e.currentTarget.src !== item.artworkUrl) {
-              e.currentTarget.src = item.artworkUrl;
-            } else if (e.currentTarget.src !== item.spriteUrl) {
-              e.currentTarget.src = item.spriteUrl;
-            }
-          }}
-        />
-      </div>
+      <CardArtwork key={resolvedFrontArtwork} src={resolvedFrontArtwork}
+        preview={preview} name={displayName} visible={!flipped} />
 
       <div className="pokemon-front-bottom">
         <div>
@@ -550,9 +537,6 @@ const PokemonModal = ({
       <ThreeCardFlight
         flight={flight}
         onFlightComplete={handleFlightComplete}
-        loaderPhase={loaderPhase}
-        getDockTarget={getDockTarget}
-        onDockComplete={onDockComplete}
       />
 
       <div
@@ -719,10 +703,8 @@ const PokemonModal = ({
 
         <div
           ref={stageRef}
-          className={`pokemon-card-stage${isReady ? ' pokemon-card-stage--ready' : ''}`}
+          className={`pokemon-card-stage${isReady ? ' pokemon-card-stage--ready' : phase === 'opening' || phase === 'returning' ? ' pokemon-card-stage--in-flight' : ''}`}
           style={{ width: `${dims.width}px`, height: `${dims.height}px` }}
-          onPointerEnter={() => onCardHoverChange?.(true)}
-          onPointerLeave={() => onCardHoverChange?.(false)}
           onClick={event => event.stopPropagation()}
         >
           <PokemonRainbowCard
@@ -733,12 +715,13 @@ const PokemonModal = ({
             width={dims.width}
             radius={22}
             frontContent={frontFace}
+            preview={preview}
+            returning={phase === 'returning'}
             flipped={flipped}
             onFlipChange={next => {
               playCardFlipWhoosh();
               if (next) playRareSparkleChime(collectionId);
               setFlipped(next);
-              onCardFlipChange?.(next);
             }}
           />
         </div>
@@ -747,6 +730,7 @@ const PokemonModal = ({
           <button
             type="button"
             className={`pokemon-download-btn${isReady ? ' pokemon-download-btn--visible' : ''}`}
+            data-result={downloadState}
             onClick={handleDownload}
             disabled={downloadState === 'busy'}
           >

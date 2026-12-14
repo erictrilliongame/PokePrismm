@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cubeCamera, cubePan, filterWeight, updateFilter } from './lib/galleryMotion';
 import { TYPE_COLORS } from './SearchHighlightBar';
 import './Cubes.css';
 
@@ -8,7 +9,7 @@ const CELL_PX = 76;
 const MIN_ZOOM = 1.0;
 const MAX_ZOOM = 3.6;
 const DWELL_MS = 1100;
-const INTRO_SECONDS = 1.1;
+const INTRO_SECONDS = 0.32;
 
 const STYLES = { solid: 0, dashed: 1, dotted: 2, none: 3 };
 
@@ -120,11 +121,15 @@ void main() {
     vec4 art = texture(uAtlas, atlasUv);
 
     float artMask = art.a * inArt * vReveal;
-    float dimFactor = vFilter < 0.5 ? 0.22 : 1.0;
+    float dimFactor = mix(0.22, 1.0, min(vFilter, 1.0));
     vec3 artRgb = art.rgb;
-    if (vFilter < 0.5) {
+    if (uLightMode > 0.5) {
+      // Fade into the white face instead of multiplying the artwork toward black.
+      artMask *= mix(0.2, 1.0, min(vFilter, 1.0));
+      dimFactor = 1.0;
+    } else if (vFilter < 1.0) {
       float lum = dot(artRgb, vec3(0.299, 0.587, 0.114));
-      artRgb = mix(vec3(lum), artRgb, 0.28);
+      artRgb = mix(vec3(lum), artRgb, mix(0.28, 1.0, vFilter));
     }
 
     // Subtle directional lighting on cube face so 3D tilt catches light cleanly
@@ -146,8 +151,10 @@ void main() {
   float flashBoost = vFilter > 1.5 ? max(vFlash, 0.45 + 0.35 * sin(uClock * 4.0)) : vFlash;
   face = mix(face, uRipple, vFlash * 0.22);
   vec3 edgeColor = vFilter > 1.5 ? mix(uEdge, vec3(0.45, 0.9, 1.0), flashBoost) : mix(uEdge, uRipple, vFlash);
-  if (vFilter < 0.5 && vIsFront > 0.5) {
-    edgeColor *= 0.38;
+  if (vFilter < 1.0 && vIsFront > 0.5) {
+    edgeColor = uLightMode > 0.5
+      ? mix(uFace, edgeColor, mix(0.2, 1.0, vFilter))
+      : edgeColor * mix(0.38, 1.0, vFilter);
   }
 
   vec3 color = mix(face, edgeColor, cover);
@@ -312,6 +319,8 @@ export const Cubes = ({
   atlasReady = false,
   atlasVersion = 0,
   revealActive = false,
+  cameraRef,
+  onUnsupported,
   pointerOutRef = null,
   pokemonItems = null,
   onTileClick = null,
@@ -326,6 +335,8 @@ export const Cubes = ({
   className = '',
   ...rest
 }) => {
+  const initialZoom = useRef(zoom);
+  const lastFocus = useRef(focusNonce);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const labelRef = useRef(null);
@@ -357,6 +368,7 @@ export const Cubes = ({
     rippleColor: String(rippleColor),
     rippleSpeed: Math.max(0.05, rippleSpeed),
     intro,
+    onUnsupported,
     paused,
     dpr,
     atlasCanvas,
@@ -389,26 +401,14 @@ export const Cubes = ({
   }, [revealActive]);
 
   useEffect(() => {
-    const items = pokemonItems;
-    const filterOn = Boolean(activeType && activeType !== 'all');
-    let matchSet = null;
-    if (filterOn && items?.length) {
-      matchSet = new Uint8Array(items.length);
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i];
-        matchSet[i] = item && Array.isArray(item.types) && item.types.includes(activeType) ? 1 : 0;
-      }
-    }
-    let highlightIdx = -1;
-    if (highlightedId != null && highlightedId !== '' && items?.length) {
-      highlightIdx = items.findIndex(item => item && String(item.id) === String(highlightedId));
-    }
-    filterMapRef.current = { active: filterOn, matchSet, highlightIdx };
+    filterMapRef.current = updateFilter(filterMapRef.current, pokemonItems || [], activeType, highlightedId);
     wakeRef.current?.();
   }, [pokemonItems, atlasReady, atlasVersion, activeType, highlightedId]);
 
   useEffect(() => {
     if (!highlightedId || !focusNonce || !revealActive) return;
+    if (lastFocus.current === focusNonce) return;
+    lastFocus.current = focusNonce;
     focusPokemonRef.current?.(highlightedId);
   }, [highlightedId, focusNonce, revealActive]);
 
@@ -416,9 +416,13 @@ export const Cubes = ({
     setZoomRef.current?.(zoom);
   }, [zoom]);
 
+  useEffect(() => {
+    wakeRef.current?.();
+  }, [autoAnimate]);
+
   useLayoutEffect(() => {
     renderNowRef.current?.();
-  }, [lightMode, faceColor, edgeColor, rippleColor, activeType, highlightedId, modalOpen]);
+  }, [lightMode, faceColor, edgeColor, rippleColor, activeType, highlightedId]);
 
   useEffect(() => {
     wakeRef.current?.();
@@ -434,9 +438,11 @@ export const Cubes = ({
       depth: true,
       stencil: false
     });
-    if (!container || !canvas || !gl) return undefined;
-    const shader = link(gl);
-    if (!shader) return undefined;
+    const shader = gl && link(gl);
+    if (!shader) {
+      settingsRef.current.onUnsupported?.();
+      return;
+    }
 
     const cube = buildCube();
     const vao = gl.createVertexArray();
@@ -515,8 +521,12 @@ export const Cubes = ({
     let revealReady = Boolean(settingsRef.current.revealActive);
     let revealProgress = reduce && revealReady ? 1 : 0;
     let revealFinished = revealProgress >= 1;
-    let zoomCurrent = clamp(num(zoom, 1), MIN_ZOOM, MAX_ZOOM);
+    let zoomCurrent = clamp(num(initialZoom.current, 1), MIN_ZOOM, MAX_ZOOM);
     let zoomTarget = zoomCurrent;
+    if (cameraRef.current) {
+      const { x, y } = cubePan(cameraRef.current, CELL_PX * zoomCurrent);
+      Object.assign(pan, { x, y, targetX: x, targetY: y });
+    }
     let raf = 0;
     let last = 0;
     let visible = true;
@@ -582,8 +592,8 @@ export const Cubes = ({
       const wy = (0.5 * view.height - py) / cellPx;
       const idX = Math.floor(wx - pan.x / cellPx);
       const idY = Math.floor(wy + pan.y / cellPx);
-      const gx = posMod(idX + idY * 11, cols);
-      const gy = posMod(idY, rows);
+      const gx = posMod(idX - (idY + 1) * 11, cols);
+      const gy = posMod(-idY - 1, rows);
       const idx = gy * cols + gx;
       const item = items[idx];
       if (!item) return null;
@@ -608,20 +618,21 @@ export const Cubes = ({
       const index = items.findIndex(item => item && String(item.id) === String(targetId));
       if (index < 0) return;
       const gx = index % cols;
-      const gy = Math.floor(index / cols);
+      const gy = -Math.floor(index / cols) - 1;
+      zoomCurrent = zoomTarget;
       const cellPx = CELL_PX * zoomTarget;
       const curIdX = -pan.x / cellPx;
       const curIdY = pan.y / cellPx;
       const kY = Math.round((curIdY - gy) / rows);
       const idY = gy + kY * rows;
-      const xBase = posMod(gx - idY * 11, cols);
+      const xBase = posMod(gx + (idY + 1) * 11, cols);
       const kX = Math.round((curIdX - xBase) / cols);
       const idX = xBase + kX * cols;
       pan.targetX = -(idX + 0.5) * cellPx;
       pan.targetY = (idY + 0.5) * cellPx;
       pan.vx = 0;
       pan.vy = 0;
-      rings.push({ x: 0, y: 0, born: clock });
+      if (!reduce) rings.push({ x: 0, y: 0, born: clock });
       if (rings.length > 6) rings.shift();
       wake();
     };
@@ -699,7 +710,7 @@ export const Cubes = ({
       if (introClock < 99) introClock += dt;
 
       if (revealReady && !revealFinished) {
-        revealProgress = Math.min(1, revealProgress + Math.max(0.012, dt * 0.82));
+        revealProgress = Math.min(1, revealProgress + dt / 0.65);
         if (revealProgress >= 0.996) {
           revealProgress = 1;
           revealFinished = true;
@@ -713,7 +724,7 @@ export const Cubes = ({
       if (!drag.active && dt > 0) {
         if (Math.abs(zoomTarget - zoomCurrent) > 0.001) {
           const prevZoom = zoomCurrent;
-          const zGlide = 1 - Math.exp(-dt * 14);
+          const zGlide = reduce ? 1 : 1 - Math.exp(-dt * 14);
           const nextZoom = prevZoom + (zoomTarget - prevZoom) * zGlide;
           const settled = Math.abs(zoomTarget - nextZoom) < 0.001 ? zoomTarget : nextZoom;
           const ratio = settled / Math.max(prevZoom, 0.001);
@@ -736,7 +747,7 @@ export const Cubes = ({
         const panDx = pan.targetX - pan.x;
         const panDy = pan.targetY - pan.y;
         if (Math.hypot(panDx, panDy) > 0.1) {
-          const glide = 1 - Math.exp(-dt * 20);
+          const glide = reduce ? 1 : 1 - Math.exp(-dt * 14);
           pan.x += panDx * glide;
           pan.y += panDy * glide;
         } else {
@@ -746,6 +757,7 @@ export const Cubes = ({
       }
 
       view.scale = CELL_PX * zoomCurrent;
+      cameraRef.current = cubeCamera(pan.x, pan.y, view.scale);
       const panCellX = pan.x / view.scale;
       const panCellY = pan.y / view.scale;
       const halfCols = view.width / (2 * view.scale);
@@ -762,7 +774,7 @@ export const Cubes = ({
         instances = new Float32Array(needed * 12);
       }
 
-      const activeHover = !s.modalOpen && (pointer.inside || (s.autoAnimate && !reduce));
+      const activeHover = !reduce && !s.modalOpen && (pointer.inside || s.autoAnimate);
       const live = s.autoAnimate && !reduce && !s.modalOpen && (!pointer.inside || clock - pointer.moved > 3);
       let goalX = cursor.x;
       let goalY = cursor.y;
@@ -812,7 +824,7 @@ export const Cubes = ({
       const atlasColsNum = atlasState.cols || 1;
       const atlasRowsNum = atlasState.rows || 1;
       const filterState = filterMapRef.current;
-      const maxCornerDist = Math.max(1, Math.hypot(halfCols, halfRows));
+      const now = performance.now();
       const tiltBuf = [0, 0, 0, 1];
       const turnBuf = [0, 0, 0, 1];
       let outIdx = 0;
@@ -894,8 +906,8 @@ export const Cubes = ({
           let grow = 1;
           let tumble = 0;
           if (introClock < 99) {
-            const delay = Math.hypot(cx, cy) / maxCornerDist;
-            const local = clamp((introClock - delay * 0.55) / INTRO_SECONDS, 0, 1);
+            const delay = 0.65 * rowNorm + 0.35 * clamp((cx + halfCols) / (2 * halfCols), 0, 1);
+            const local = clamp((introClock - delay * 0.33) / INTRO_SECONDS, 0, 1);
             const eased = 1 - Math.pow(1 - local, 3);
             grow = eased;
             tumble = (1 - eased) * (Math.PI / 2);
@@ -912,15 +924,15 @@ export const Cubes = ({
             revealAlpha = revealAlpha * revealAlpha * (3 - 2 * revealAlpha);
           }
 
-          const gx = posMod(idX + idY * 11, atlasColsNum);
-          const gy = posMod(idY, atlasRowsNum);
+          const gx = posMod(idX - (idY + 1) * 11, atlasColsNum);
+          const gy = posMod(-idY - 1, atlasRowsNum);
           const idx = gy * atlasColsNum + gx;
 
           let filterMode = 1;
           if (filterState.highlightIdx >= 0 && idx === filterState.highlightIdx) {
             filterMode = 2;
-          } else if (filterState.active && filterState.matchSet) {
-            filterMode = filterState.matchSet[idx] ? 1 : 0;
+          } else if (filterState.active || now - filterState.start < 240) {
+            filterMode = filterWeight(filterState, idx, now);
           }
 
           toRotation(crx, cry, tiltBuf, 0);
@@ -950,12 +962,13 @@ export const Cubes = ({
           Math.abs(zoomTarget - zoomCurrent) > 0.001);
 
       return (
+        now - filterState.start < 240 ||
         moving ||
         coasting ||
         (revealReady && !revealFinished) ||
         live ||
         rings.length > 0 ||
-        (filterState.highlightIdx >= 0 && !s.modalOpen) ||
+        (!reduce && filterState.highlightIdx >= 0 && !s.modalOpen) ||
         (engaged && speedNow > 0.01) ||
         Math.abs((engaged ? 1 : 0) - cursor.weight) > 0.002
       );
@@ -1086,6 +1099,7 @@ export const Cubes = ({
     const onPointerDown = event => {
       const s = settingsRef.current;
       if (s.modalOpen || !revealFinished) return;
+      if (!event.isPrimary) return;
       if (event.pointerType !== 'touch' && event.button !== 0) return;
       if (drag.active) return;
       if (
@@ -1123,7 +1137,7 @@ export const Cubes = ({
       const staleDrag = performance.now() - drag.lastTime > 90;
       drag.active = false;
       drag.pointerId = null;
-      if (staleDrag) {
+      if (staleDrag || reduce) {
         pan.vx = 0;
         pan.vy = 0;
       }
@@ -1227,7 +1241,7 @@ export const Cubes = ({
       gl.deleteVertexArray(vao);
       gl.deleteProgram(shader.program);
     };
-  }, []);
+  }, [cameraRef]);
 
   return (
     <div

@@ -240,7 +240,7 @@ const tryLoadStaticBundle = async (canvas, ctx, signal) => {
   try {
     const [itemsRes, imgRes] = await Promise.all([
       fetch('/pokemon-items.json', { signal }),
-      fetch('/pokemon-atlas.png', { signal })
+      fetch('/pokemon-atlas.webp', { signal })
     ]);
     if (!itemsRes.ok || !imgRes.ok) return null;
 

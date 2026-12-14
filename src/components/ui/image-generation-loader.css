@@ -1,0 +1,31 @@
+.card-sweep {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: inherit;
+  z-index: 4;
+  background: #0e0c16;
+  transition-property: opacity;
+  transition-timing-function: ease-out;
+}
+.card-sweep[data-reveal=true] { opacity: 0; }
+.card-sweep-field {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(115deg, #100e18 10%, #565465 32%, #100e18 55%) 0 0 / 240% 100%;
+}
+.card-sweep-field:empty { animation: fallback-sweep 2.1s ease-in-out infinite alternate; }
+.card-sweep-field > canvas { width: 100%; height: 100%; display: block; }
+@keyframes fallback-sweep { to { background-position: 100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .card-sweep-field:empty { animation: none; }
+}
+
+:root[data-theme='light'] .card-sweep { background: #fff9fb; }
+:root[data-theme='light'] .card-sweep-field {
+  background-image: repeating-linear-gradient(115deg, #fff 10%, #ecc5d1 32%, #fff 55%);
+}

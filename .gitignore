@@ -24,8 +24,9 @@ dist-ssr
 *.sw?
 
 # Local tooling & environment
-.aistudio
 .playwright-cli
 .env
 .env.*
 
+
+.vercel/

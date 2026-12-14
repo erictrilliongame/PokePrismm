@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { ImageGenerationLoader } from '@/components/ui/image-generation-loader';
 import './PokemonRainbowCard.css';
 
 /* ============================================================================
@@ -586,8 +587,8 @@ function renderVintageBase1999(canvas, ctx, card, artImg, preEvoImg, collection)
   }
 
   if (artImg) {
-    const sc = Math.min((aw - 60) / artImg.naturalWidth, (ah - 40) / artImg.naturalHeight);
-    const dw = artImg.naturalWidth * sc, dh = artImg.naturalHeight * sc;
+    const sc = Math.min((aw - 60) / (artImg.naturalWidth || artImg.width), (ah - 40) / (artImg.naturalHeight || artImg.height));
+    const dw = (artImg.naturalWidth || artImg.width) * sc, dh = (artImg.naturalHeight || artImg.height) * sc;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.45)';
     ctx.shadowBlur = 22;
@@ -785,8 +786,8 @@ function renderGoldStarCard(canvas, ctx, card, artImg, collection) {
 
   // Signature Gold Star 3D BREAK-OUT: Shiny Pokemon artwork breaks OUT of the frame!
   if (artImg) {
-    const sc = Math.min(680 / artImg.naturalWidth, 610 / artImg.naturalHeight);
-    const dw = artImg.naturalWidth * sc, dh = artImg.naturalHeight * sc;
+    const sc = Math.min(680 / (artImg.naturalWidth || artImg.width), 610 / (artImg.naturalHeight || artImg.height));
+    const dw = (artImg.naturalWidth || artImg.width) * sc, dh = (artImg.naturalHeight || artImg.height) * sc;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.72)';
     ctx.shadowBlur = 32;
@@ -850,6 +851,26 @@ function renderGoldStarCard(canvas, ctx, card, artImg, collection) {
   ctx.fillText(`${100}/101 ★`, 954, 1326);
 
   return canvas;
+}
+
+// Render the same collectible layout using only bundled artwork for the tour.
+export function TourReverse({ atlas, index }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const item = atlas.items[index];
+    if (!item) return;
+    const size = atlas.canvas.width / atlas.cols;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = size;
+    tile.getContext('2d').drawImage(atlas.canvas, index % atlas.cols * size,
+      Math.floor(index / atlas.cols) * size, size, size, 0, 0, size, size);
+    const card = buildFallbackCard(item.id, item.formattedName);
+    card.energyType = RAW_TO_TCG[item.types?.[0]] || 'colorless';
+    const rendered = renderCardFront(card, tile, null);
+    const canvas = ref.current;
+    canvas.getContext('2d').drawImage(rendered, 0, 0, canvas.width, canvas.height);
+  }, [atlas, index]);
+  return <canvas className="tour-card-back" width="318" height="445" ref={ref} />;
 }
 
 function renderCardFront(card, artImg, preEvoImg, collection = CARD_COLLECTIONS[0]) {
@@ -975,8 +996,8 @@ function renderCardFront(card, artImg, preEvoImg, collection = CARD_COLLECTIONS[
   }
 
   if (artImg) {
-    const s = Math.min((isIR ? 680 : 640) / artImg.naturalWidth, (isIR ? 620 : 580) / artImg.naturalHeight);
-    const dw = artImg.naturalWidth * s, dh = artImg.naturalHeight * s;
+    const s = Math.min((isIR ? 680 : 640) / (artImg.naturalWidth || artImg.width), (isIR ? 620 : 580) / (artImg.naturalHeight || artImg.height));
+    const dw = (artImg.naturalWidth || artImg.width) * s, dh = (artImg.naturalHeight || artImg.height) * s;
     ctx.save();
     ctx.shadowColor = isGX ? 'rgba(15,23,42,0.38)' : 'rgba(0,0,0,0.6)';
     ctx.shadowBlur = 32;
@@ -1193,11 +1214,14 @@ export async function getOrBuildRainbowCardCanvas(
   if (cardCanvasInflight.has(key)) return cardCanvasInflight.get(key);
 
   const task = (async () => {
-    const card = await fetchPokemonCardData(pokemonId, fallbackName);
-    const [primaryArt, fallbackArt, preEvo] = await Promise.all([
-      loadImg(artworkUrl(card.id, collection.shiny)),
-      collection.shiny ? loadImg(artworkUrl(card.id, false)) : Promise.resolve(null),
-      card.evolvesFromId ? loadImg(artworkUrl(card.evolvesFromId, false)) : null,
+    // Begin artwork requests alongside metadata, before the first flip.
+    const metadata = fetchPokemonCardData(pokemonId, fallbackName);
+    const id = Number(pokemonId) || (await metadata).id;
+    const [card, primaryArt, fallbackArt, preEvo] = await Promise.all([
+      metadata,
+      loadImg(artworkUrl(id, collection.shiny)),
+      collection.shiny ? loadImg(artworkUrl(id, false)) : null,
+      metadata.then(data => data.evolvesFromId ? loadImg(artworkUrl(data.evolvesFromId, false)) : null),
     ]);
     const canvas = renderCardFront(card, primaryArt || fallbackArt, preEvo, collection);
     if (cardCanvasCache.size > 48) {
@@ -1483,12 +1507,15 @@ export default function PokemonRainbowCard({
   width = 360,
   radius = 22,
   frontContent = null,
+  preview,
+  returning = false,
   flipped: controlledFlipped,
   onFlipChange,
 }) {
   const [backImg, setBackImg] = useState('');
   const [innerFlipped, setInnerFlipped] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [loadedKey, setLoadedKey] = useState(null);
+  const [flatImage, setFlatImage] = useState(null);
   const isControlled = typeof controlledFlipped === 'boolean';
   const flipped = isControlled ? controlledFlipped : innerFlipped;
 
@@ -1503,8 +1530,10 @@ export default function PokemonRainbowCard({
   const ensureGlRef = useRef(null);
   const hasCustomFront = Boolean(frontContent);
   const collection = getCollectionMeta(collectionId);
+  const imageKey = cacheKeyFor(pokemonId, collection.id);
+  const ready = loadedKey === imageKey;
   const configRef = useRef({ hasCustomFront, radius, collection });
-  configRef.current = { hasCustomFront, radius, collection };
+  configRef.current = { hasCustomFront, radius, collection, returning };
 
   useEffect(() => {
     flipRef.current = flipped;
@@ -1518,12 +1547,12 @@ export default function PokemonRainbowCard({
     if (!hasCustomFront) setBackImg(renderCardBack());
 
     if (cached) {
-      loadTexRef.current?.(cached);
+      loadTexRef.current?.(cached, imageKey);
     } else {
       getOrBuildRainbowCardCanvas(pokemonId, collection.id, pokemonName)
         .then((cardCanvas) => {
           if (!active) return;
-          loadTexRef.current?.(cardCanvas);
+          loadTexRef.current?.(cardCanvas, imageKey);
         })
         .catch((err) => {
           console.error('Failed to load Pokémon card:', err);
@@ -1531,20 +1560,27 @@ export default function PokemonRainbowCard({
     }
 
     return () => { active = false; };
-  }, [pokemonId, pokemonName, collection.id, hasCustomFront]);
+  }, [pokemonId, pokemonName, collection.id, hasCustomFront, imageKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const rotor = rotorRef.current;
     if (!canvas || !rotor) return undefined;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+    let pendingKey = null;
+    let noGl = false;
     let gl = null, program = null, texture = null, buffer = null, texReady = false, pendingCanvas = null;
     const u = {};
 
     const ensureGl = () => {
       if (gl || !alive) return Boolean(program);
       gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true });
-      if (!gl) return false;
+      if (!gl) {
+        noGl = true;
+        if (pendingCanvas) loadTexRef.current(pendingCanvas, pendingKey);
+        return false;
+      }
       const compile = (type, src) => {
         const s = gl.createShader(type);
         if (!s) return null;
@@ -1590,7 +1626,7 @@ export default function PokemonRainbowCard({
           gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pendingCanvas);
           texReady = true;
-          setReady(true);
+          setLoadedKey(pendingKey);
           pendingCanvas = null;
         }
       }
@@ -1637,23 +1673,25 @@ export default function PokemonRainbowCard({
 
     const tick = (now) => {
       raf = 0;
-      if (!alive || document.hidden) return;
+      // The modal moves the whole stage. Keep the last foil frame on the GPU.
+      if (!alive || document.hidden || configRef.current.returning) return;
       const dt = Math.min(0.05, Math.max(1 / 240, (now - last) / 1000));
       last = now;
       const cfg = configRef.current;
       const p = pointerRef.current;
       const targetTurn = flipRef.current ? 180 : 0;
+      if (reduce) st.turn = targetTurn;
       const cosTurn = Math.cos(((st.ty + st.turn) * Math.PI) / 180);
       const rainbowVisible = cfg.hasCustomFront ? cosTurn < 0.08 : cosTurn > -0.08;
 
       let gx = 0, gy = 0, lx = 0.5, ly = 0.35, lift = 1;
-      if (p.inside) {
+      if (!reduce && p.inside) {
         gx = (0.5 - p.y) * 26;
         gy = (p.x - 0.5) * 26;
         lx = p.x;
         ly = p.y;
         lift = 1.032;
-      } else if (rainbowVisible) {
+      } else if (!reduce && rainbowVisible) {
         st.clock += dt;
         gx = Math.sin(st.clock * 0.7) * 3.8;
         gy = Math.sin(st.clock * 0.53 + 1.2) * 5.2;
@@ -1685,7 +1723,7 @@ export default function PokemonRainbowCard({
       }
 
       if (rainbowVisible) draw();
-      if (busy || p.inside || rainbowVisible) {
+      if (busy || (!reduce && rainbowVisible)) {
         raf = requestAnimationFrame(tick);
       }
     };
@@ -1711,9 +1749,15 @@ export default function PokemonRainbowCard({
       if (cfg.hasCustomFront ? cosTurn < 0.08 : cosTurn > -0.08) draw();
     };
 
-    loadTexRef.current = (srcCanvas) => {
+    loadTexRef.current = (srcCanvas, key) => {
       if (!srcCanvas) return;
+      if (noGl) {
+        setFlatImage(srcCanvas.toDataURL());
+        setLoadedKey(key);
+        return;
+      }
       if (!gl || !program) {
+        pendingKey = key;
         pendingCanvas = srcCanvas;
         return;
       }
@@ -1721,13 +1765,16 @@ export default function PokemonRainbowCard({
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, srcCanvas);
       texReady = true;
-      setReady(true);
+      setLoadedKey(key);
       draw();
       wake();
     };
 
     const immediate = getCachedRainbowCardCanvas(pokemonId, collection.id);
-    if (immediate) pendingCanvas = immediate;
+    if (immediate) {
+      pendingCanvas = immediate;
+      pendingKey = imageKey;
+    }
 
     ensureGlRef.current = () => {
       if (ensureGl()) {
@@ -1737,14 +1784,14 @@ export default function PokemonRainbowCard({
       }
     };
 
-    // Defer WebGL2 context/shader compile until after 450ms ThreeCardFlight fly-out completes
+    // Warm the foil while the front loader is playing.
     const warmGlTimer = setTimeout(() => {
       if (alive && ensureGl() && configRef.current) {
         const cosTurn = Math.cos(((st.ty + st.turn) * Math.PI) / 180);
         if (configRef.current.hasCustomFront ? cosTurn < 0.08 : cosTurn > -0.08) draw();
         wake();
       }
-    }, configRef.current.hasCustomFront ? 460 : 0);
+    }, configRef.current.hasCustomFront ? 240 : 0);
 
     const onVisibility = () => {
       if (!document.hidden) wake();
@@ -1762,7 +1809,14 @@ export default function PokemonRainbowCard({
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
-      if (gl) { gl.deleteTexture(texture); gl.deleteBuffer(buffer); gl.deleteProgram(program); }
+      if (gl) {
+        gl.deleteTexture(texture);
+        gl.deleteBuffer(buffer);
+        gl.deleteProgram(program);
+        // This foil canvas is discarded on close. Keep the shared sweep alive
+        // even on browsers with a small WebGL context budget.
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+      }
     };
   }, []);
 
@@ -1817,11 +1871,16 @@ export default function PokemonRainbowCard({
           <>
             <div className="prc-card__face">
               {frontContent}
-              <div className="prc-card__front-rainbow" aria-hidden="true" />
-              <div className="prc-card__glare" aria-hidden="true" />
             </div>
-            <div className="prc-card__face prc-card__face--back">
+            <div className="prc-card__face prc-card__face--back" aria-busy={!ready}>
+              {!ready && <div className="foil-preview" aria-label="Loading card">
+                <strong>{pokemonName}</strong>
+                {preview && <img src={preview} alt="" />}
+                <i /><i /><i />
+              </div>}
+              {ready && flatImage && <img className="prc-card__raw-img" src={flatImage} alt={pokemonName} />}
               <canvas ref={canvasRef} />
+              {flipped && <ImageGenerationLoader key={imageKey} ready={ready} />}
             </div>
           </>
         ) : (

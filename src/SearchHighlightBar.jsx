@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Eye, EyeOff, Search, X } from 'lucide-react';
 import MegaMenu from '@/components/ui/mega-menu';
@@ -27,6 +27,7 @@ const SearchHighlightBar = ({
   activeType = 'all',
   onTypeChange,
   onSelectPokemon,
+  onInteractionChange,
   onClearHighlight,
   bgModes = [],
   bgMode = 'hex',
@@ -34,6 +35,12 @@ const SearchHighlightBar = ({
 }) => {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const interacting = focused || menuOpen || Boolean(query.trim());
+  useEffect(() => {
+    onInteractionChange?.(interacting);
+  }, [interacting, onInteractionChange]);
+
   const inputRef = useRef(null);
 
   const typeCounts = useMemo(() => computeTypeCounts(pokemonItems), [pokemonItems]);
@@ -178,6 +185,7 @@ const SearchHighlightBar = ({
               align="right"
               className="pokeprism-megamenu-host"
               onOpenChange={open => {
+                setMenuOpen(open);
                 if (open) setFocused(false);
               }}
             />

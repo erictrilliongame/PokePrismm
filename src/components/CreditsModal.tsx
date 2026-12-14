@@ -19,12 +19,14 @@ const INITIAL_SCROLL_STATE: ScrollFadeState = {
 export interface CreditsModalProps {
   open: boolean;
   onClose: () => void;
+  onTour: () => void;
   contactEmail?: string;
 }
 
 const CreditsModal = ({
   open,
   onClose,
+  onTour,
   contactEmail = DEFAULT_CONTACT_EMAIL,
 }: CreditsModalProps) => {
   const emailHref = `mailto:${encodeURIComponent(contactEmail)}`;
@@ -174,6 +176,7 @@ const CreditsModal = ({
                 data-credits-scroll="body"
                 className="credits-scroll-area min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 pt-4 pb-11"
               >
+                <button type="button" className="tour-replay" onClick={onTour}>Replay gallery tour ↗</button>
                 {/* Section 1 — Disclaimer & Terms */}
                 <section aria-labelledby="credits-disclaimer-heading">
                   <h3

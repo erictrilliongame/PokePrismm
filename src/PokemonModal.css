@@ -22,7 +22,13 @@
   transition: opacity 0.14s ease;
 }
 
+.pokemon-card-stage--in-flight {
+  opacity: 1;
+  transition: none;
+}
+
 .pokemon-card-stage--ready {
+  transition: none;
   opacity: 1;
   pointer-events: auto;
 }

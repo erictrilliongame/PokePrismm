@@ -2,9 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
 const FOV_DEG = 38;
-const FLIGHT_OPEN_MS = 430;
 const FLIGHT_CLOSE_MS = 420;
-const DOCK_MS = 420;
 
 const TYPE_AURA = {
   fire: 'rgba(255, 107, 74, 0.28)',
@@ -51,73 +49,6 @@ const createRoundedRectGeo = (width, height, radius) => {
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return geo;
-};
-
-const createPokeballMesh = () => {
-  const group = new THREE.Group();
-  const R = 42;
-
-  const redMat = new THREE.MeshStandardMaterial({
-    color: 0xea2b2b,
-    roughness: 0.22,
-    metalness: 0.12
-  });
-  const whiteMat = new THREE.MeshStandardMaterial({
-    color: 0xf4f6fa,
-    roughness: 0.26,
-    metalness: 0.08
-  });
-  const bandMat = new THREE.MeshStandardMaterial({
-    color: 0x121018,
-    roughness: 0.4,
-    metalness: 0.2
-  });
-  const buttonMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xff6b5a,
-    emissiveIntensity: 0.25,
-    roughness: 0.18,
-    metalness: 0.15
-  });
-
-  // Top red dome
-  const topGeo = new THREE.SphereGeometry(R, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.465);
-  const topMesh = new THREE.Mesh(topGeo, redMat);
-
-  // Bottom white dome
-  const botGeo = new THREE.SphereGeometry(R, 40, 20, 0, Math.PI * 2, Math.PI * 0.535, Math.PI * 0.465);
-  const botMesh = new THREE.Mesh(botGeo, whiteMat);
-
-  // Inner dark core sphere (fills equator seam cleanly)
-  const coreGeo = new THREE.SphereGeometry(R * 0.96, 32, 20);
-  const coreMesh = new THREE.Mesh(coreGeo, bandMat);
-
-  // Front center button outer ring + inner glowing button
-  const ringGeo = new THREE.CylinderGeometry(R * 0.28, R * 0.28, 6, 32);
-  ringGeo.rotateX(Math.PI / 2);
-  const ringMesh = new THREE.Mesh(ringGeo, bandMat);
-  ringMesh.position.z = R * 0.93;
-
-  const btnGeo = new THREE.CylinderGeometry(R * 0.17, R * 0.17, 7.5, 32);
-  btnGeo.rotateX(Math.PI / 2);
-  const btnMesh = new THREE.Mesh(btnGeo, buttonMat);
-  btnMesh.position.z = R * 0.94;
-
-  group.add(coreMesh, topMesh, botMesh, ringMesh, btnMesh);
-
-  const dispose = () => {
-    topGeo.dispose();
-    botGeo.dispose();
-    coreGeo.dispose();
-    ringGeo.dispose();
-    btnGeo.dispose();
-    redMat.dispose();
-    whiteMat.dispose();
-    bandMat.dispose();
-    buttonMat.dispose();
-  };
-
-  return { group, buttonMat, dispose };
 };
 
 const roundRectPath = (ctx, x, y, w, h, r) => {
@@ -286,31 +217,24 @@ const drawCardTexture = (canvas, item, details, img, cardW, cardH, isBack = fals
   ctx.restore();
 };
 
-const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
-const easeOutQuint = t => 1 - Math.pow(1 - t, 5);
 const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 const ThreeCardFlight = ({
   flight,
-  onFlightComplete,
-  loaderPhase = 'done', // 'spinning' | 'docking' | 'done'
-  getDockTarget,
-  onDockComplete
+  onFlightComplete
 }) => {
   const hostRef = useRef(null);
   const engineRef = useRef(null);
   const onCompleteRef = useRef(onFlightComplete);
   onCompleteRef.current = onFlightComplete;
-  const onDockRef = useRef(onDockComplete);
-  onDockRef.current = onDockComplete;
-  const getDockTargetRef = useRef(getDockTarget);
-  getDockTargetRef.current = getDockTarget;
-
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return undefined;
 
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
+    if (!context) return;
+    const renderer = new THREE.WebGLRenderer({ canvas, context, alpha: true, antialias: true });
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -336,18 +260,6 @@ const ThreeCardFlight = ({
       camera.updateProjectionMatrix();
     };
     syncCamera();
-
-    // Lighting for 3D Pokeball loader
-    const ambient = new THREE.AmbientLight(0xffffff, 1.15);
-    const keyLight = new THREE.DirectionalLight(0xfff5ee, 2.1);
-    keyLight.position.set(160, 220, 320);
-    const rimLight = new THREE.DirectionalLight(0x90b8ff, 0.9);
-    rimLight.position.set(-200, -120, 140);
-    scene.add(ambient, keyLight, rimLight);
-
-    const pokeball = createPokeballMesh();
-    pokeball.group.visible = false;
-    scene.add(pokeball.group);
 
     // Card flight mesh
     const frontCanvas = document.createElement('canvas');
@@ -381,14 +293,8 @@ const ThreeCardFlight = ({
 
     let raf = 0;
     let activeJob = null;
-    let loaderMode = 'done';
-    let dockStart = null;
-    let spinAngle = 0;
-    let lastSpinTime = 0;
-
     const renderIdle = () => {
       cardGroup.visible = false;
-      pokeball.group.visible = false;
       renderer.clear();
       renderer.domElement.style.visibility = 'hidden';
     };
@@ -397,61 +303,11 @@ const ThreeCardFlight = ({
       raf = 0;
       renderer.domElement.style.visibility = 'visible';
 
-      // 1) 3D Pokeball Loader / Docking
-      if (!activeJob && loaderMode !== 'done') {
-        const dt = lastSpinTime ? Math.min(0.05, (now - lastSpinTime) / 1000) : 0;
-        lastSpinTime = now;
-        cardGroup.visible = false;
-        pokeball.group.visible = true;
-
-        if (loaderMode === 'spinning') {
-          spinAngle += dt * 2.9;
-          pokeball.group.position.set(0, Math.sin(now * 0.0032) * 5, 110);
-          pokeball.group.scale.set(0.88, 0.88, 0.88);
-          pokeball.group.rotation.set(0.24 + Math.sin(now * 0.0022) * 0.1, spinAngle, Math.sin(now * 0.0018) * 0.08);
-          pokeball.buttonMat.emissiveIntensity = 0.25 + 0.25 * (Math.sin(now * 0.005) * 0.5 + 0.5);
-          renderer.render(scene, camera);
-          raf = requestAnimationFrame(tick);
-          return;
-        }
-
-        if (loaderMode === 'docking') {
-          if (dockStart == null) dockStart = now;
-          const u = Math.min(1, (now - dockStart) / DOCK_MS);
-          const p = easeOutQuint(u);
-          const vw = viewW;
-          const vh = viewH;
-          const target = getDockTargetRef.current?.() || { x: vw / 2, y: vh / 2, inside: false };
-          const endX = target.inside ? target.x - vw / 2 : 0;
-          const endY = target.inside ? vh / 2 - target.y : 0;
-          const targetScale = target.inside ? 19 / 42 : 0.02;
-
-          pokeball.group.position.set(endX * p, endY * p, 110 * (1 - p));
-          const s = 0.88 + (targetScale - 0.88) * p;
-          pokeball.group.scale.set(s, s, s);
-          const targetRotY = Math.round(spinAngle / (Math.PI * 2)) * (Math.PI * 2);
-          pokeball.group.rotation.set(0.24 * (1 - p), spinAngle + (targetRotY - spinAngle) * p, 0);
-          renderer.render(scene, camera);
-
-          if (u < 1) {
-            raf = requestAnimationFrame(tick);
-          } else {
-            loaderMode = 'done';
-            pokeball.group.visible = false;
-            renderer.clear();
-            onDockRef.current?.();
-          }
-          return;
-        }
-      }
-
-      // 2) 3D Card Flight
       if (!activeJob) {
         renderIdle();
         return;
       }
 
-      pokeball.group.visible = false;
       const job = activeJob;
       if (job.startTime == null) job.startTime = now;
       const elapsed = now - job.startTime;
@@ -469,52 +325,29 @@ const ThreeCardFlight = ({
       const targetScaleX = job.cardW / 360;
       const targetScaleY = job.cardH / 460;
 
-      if (job.mode === 'open') {
-        const p = easeOutCubic(rawT);
-        const arc = Math.sin(rawT * Math.PI);
-        cardGroup.position.set(
-          startX + (endX - startX) * p,
-          startY + (endY - startY) * p,
-          arc * 95
-        );
-        cardGroup.scale.set(
-          (tileScaleX + (1 - tileScaleX) * p) * targetScaleX,
-          (tileScaleY + (1 - tileScaleY) * p) * targetScaleY,
-          1
-        );
-        cardGroup.rotation.set(arc * 0.12, -arc * 0.18, 0);
-        const op = Math.min(1, 0.55 + rawT * 2.5);
-        frontMat.opacity = op;
-        backMat.opacity = op;
-      } else {
-        const p = easeInOutCubic(rawT);
-        const arc = Math.sin(rawT * Math.PI);
-        cardGroup.position.set(
-          endX + (startX - endX) * p,
-          endY + (startY - endY) * p,
-          arc * 75
-        );
-        cardGroup.scale.set(
-          (1 + (tileScaleX - 1) * p) * targetScaleX,
-          (1 + (tileScaleY - 1) * p) * targetScaleY,
-          1
-        );
-        const startRy = job.startFlipped ? Math.PI : 0;
-        cardGroup.rotation.set(-arc * 0.14, startRy * (1 - p) + arc * 0.18, 0);
-        const op = rawT > 0.72 ? Math.max(0, 1 - (rawT - 0.72) / 0.28) : 1;
-        frontMat.opacity = op;
-        backMat.opacity = op;
-      }
+      const p = easeInOutCubic(rawT);
+      const arc = Math.sin(rawT * Math.PI);
+      cardGroup.position.set(
+        endX + (startX - endX) * p,
+        endY + (startY - endY) * p,
+        arc * 75
+      );
+      cardGroup.scale.set(
+        (1 + (tileScaleX - 1) * p) * targetScaleX,
+        (1 + (tileScaleY - 1) * p) * targetScaleY,
+        1
+      );
+      const startRy = job.startFlipped ? Math.PI : 0;
+      cardGroup.rotation.set(-arc * 0.14, startRy * (1 - p) + arc * 0.18, 0);
+      const op = rawT > 0.72 ? Math.max(0, 1 - (rawT - 0.72) / 0.28) : 1;
+      frontMat.opacity = op;
+      backMat.opacity = op;
 
       cardGroup.visible = true;
       renderer.render(scene, camera);
 
       if (rawT < 1) {
         raf = requestAnimationFrame(tick);
-      } else if (job.mode === 'open') {
-        // Hold final settled frame on canvas until PokemonModal reveals DOM card (zero 1-frame blink)
-        activeJob = null;
-        onCompleteRef.current?.(job);
       } else {
         activeJob = null;
         renderIdle();
@@ -587,48 +420,14 @@ const ThreeCardFlight = ({
       raf = requestAnimationFrame(tick);
     };
 
-    const updateJobDetails = (jobId, details, artworkImg) => {
-      if (!activeJob || activeJob.id !== jobId) return;
-      if (details) activeJob.details = details;
-      if (artworkImg) activeJob.artworkImg = artworkImg;
-      drawCardTexture(
-        frontCanvas,
-        activeJob.item,
-        activeJob.details,
-        activeJob.artworkImg || null,
-        activeJob.cardW,
-        activeJob.cardH,
-        false,
-        Boolean(activeJob.lightMode)
-      );
-      frontTex.needsUpdate = true;
-    };
-
     const stopFlight = () => {
       activeJob = null;
-      if (loaderMode === 'done') {
-        cancelAnimationFrame(raf);
-        raf = 0;
-        renderIdle();
-      }
+      cancelAnimationFrame(raf);
+      raf = 0;
+      renderIdle();
     };
 
-    const setLoader = nextMode => {
-      loaderMode = nextMode;
-      if (nextMode === 'spinning') {
-        lastSpinTime = 0;
-        if (!raf) raf = requestAnimationFrame(tick);
-      } else if (nextMode === 'docking') {
-        dockStart = null;
-        if (!raf) raf = requestAnimationFrame(tick);
-      } else if (!activeJob) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-        renderIdle();
-      }
-    };
-
-    engineRef.current = { startFlight, stopFlight, setLoader, updateJobDetails };
+    engineRef.current = { startFlight, stopFlight };
     window.addEventListener('resize', syncCamera);
 
     return () => {
@@ -640,24 +439,17 @@ const ThreeCardFlight = ({
       backTex.dispose();
       frontMat.dispose();
       backMat.dispose();
-      pokeball.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setLoader(loaderPhase);
-  }, [loaderPhase]);
-
-  useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || !flight) return;
-    engine.updateJobDetails(flight.id, flight.details, flight.artworkImg);
-  }, [flight?.details, flight?.artworkImg]);
-
-  useEffect(() => {
-    const engine = engineRef.current;
+    if (flight && (!engine || window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      onCompleteRef.current?.(flight);
+      return;
+    }
     if (!engine) return;
     if (!flight) {
       engine.stopFlight();
@@ -665,9 +457,9 @@ const ThreeCardFlight = ({
     }
     engine.startFlight({
       ...flight,
-      duration: flight.mode === 'open' ? FLIGHT_OPEN_MS : FLIGHT_CLOSE_MS
+      duration: FLIGHT_CLOSE_MS
     });
-  }, [flight?.id]);
+  }, [flight]);
 
   return (
     <div

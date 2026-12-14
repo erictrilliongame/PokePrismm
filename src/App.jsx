@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Info } from 'lucide-react';
 import Cubes from './Cubes';
 import GalleryCanvas from './GalleryCanvas';
 import PokemonModal, { prefetchPokemonDetails } from './PokemonModal';
-import PokeballCursor from './PokeballCursor';
-import CreditsModal from '@/components/CreditsModal';
+import PrismCursor from './PrismCursor';
+import { playCardSweep } from './lib/cardSweep';
+import Tour from './Tour';
+import { needsTour, rememberTour } from './lib/tour';
+import './Experience.css';
 import './CreditsModal.css';
 import SearchHighlightBar from './SearchHighlightBar';
 import { isSoundMuted, playTileTapSfx, setSoundMuted } from './soundEffects';
 import { ATLAS_COLS, ATLAS_ROWS, buildPokemonAtlas } from './pokemonAtlas';
 
+const CreditsModal = lazy(() => import('./components/CreditsModal'));
 const ZOOM_STEPS = [1, 1.5, 2.2, 3.2];
 const BG_MODES = [
   { id: 'hex', label: 'Hex' },
@@ -18,8 +22,28 @@ const BG_MODES = [
   { id: 'cubes', label: 'Cubes' }
 ];
 
+function GalleryIntro({ reduce, revealing, failed }) {
+  const surface = useRef(null);
+  useLayoutEffect(() => playCardSweep(surface.current, reduce), [reduce]);
+  return (
+    <div className="prism-intro" data-reveal={revealing} role="status" aria-label="Loading gallery">
+      <div ref={surface} className="card-sweep-field" aria-hidden="true" />
+      {failed && <button onClick={() => location.reload()}>Gallery unavailable · Retry</button>}
+    </div>
+  );
+}
+
 function App() {
-  const [loaderPhase, setLoaderPhase] = useState('spinning'); // 'spinning' | 'docking' | 'done'
+  const [loaderPhase, setLoaderPhase] = useState('loading');
+  const [tourOpen, setTourOpen] = useState(false);
+  const [creditsLoaded, setCreditsLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [reduce] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const start = useRef(0);
+  const camera = useRef(null);
+  const scene = useRef(null);
+  const switchAnimation = useRef(null);
+  const revealing = loaderPhase === 'reveal' || loaderPhase === 'done';
   const [atlas, setAtlas] = useState({
     canvas: null,
     cols: ATLAS_COLS,
@@ -30,9 +54,8 @@ function App() {
   });
   const [selectedTile, setSelectedTile] = useState(null);
   const [modalClosing, setModalClosing] = useState(false);
-  const [cardHovering, setCardHovering] = useState(false);
-  const [cardFlipped, setCardFlipped] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [searchBusy, setSearchBusy] = useState(false);
   const [activeType, setActiveType] = useState('all');
   const [highlightedId, setHighlightedId] = useState(null);
   const [focusNonce, setFocusNonce] = useState(0);
@@ -48,6 +71,7 @@ function App() {
   }, [theme]);
 
   useEffect(() => {
+    start.current = performance.now();
     const controller = new AbortController();
     buildPokemonAtlas({
       signal: controller.signal,
@@ -61,7 +85,6 @@ function App() {
             ready: true,
             version: prev.version + 1
           }));
-          setLoaderPhase('docking');
         }
       },
       onUpdate: result => {
@@ -75,20 +98,49 @@ function App() {
         }
       }
     }).catch(error => {
-      if (error.name !== 'AbortError') console.error(error);
+      if (error.name !== 'AbortError') setFailed(true);
     });
     return () => controller.abort();
   }, []);
 
-  const getDockTarget = useCallback(() => pointerRef.current, []);
-  const handleDockComplete = useCallback(() => setLoaderPhase('done'), []);
+  useEffect(() => {
+    if (!atlas.ready || loaderPhase === 'done') return;
+    const finish = () => {
+      setLoaderPhase('done');
+      setTourOpen(needsTour());
+    };
+    if (reduce) return finish();
+    const loading = loaderPhase === 'loading';
+    const delay = loading ? Math.max(0, 1300 - (performance.now() - start.current)) : 940;
+    const timer = setTimeout(loading ? () => setLoaderPhase('reveal') : finish, delay);
+    return () => clearTimeout(timer);
+  }, [atlas.ready, loaderPhase, reduce]);
+
+  const changeGrid = next => {
+    switchAnimation.current?.cancel();
+    switchAnimation.current = null;
+    if (next === bgMode) return;
+    playTileTapSfx();
+    if (reduce || !scene.current?.animate) return setBgMode(next);
+    const exit = scene.current.animate(
+      [{ opacity: 1, scale: 1 }, { opacity: 0, scale: 0.97 }],
+      { duration: 145, easing: 'ease-in', fill: 'forwards' }
+    );
+    switchAnimation.current = exit;
+    exit.onfinish = () => {
+      if (switchAnimation.current !== exit) return;
+      flushSync(() => setBgMode(next));
+      exit.cancel();
+      switchAnimation.current = null;
+    };
+  };
 
   const handleTileClick = useCallback(tile => {
+    switchAnimation.current?.cancel();
+    switchAnimation.current = null;
     playTileTapSfx();
     prefetchPokemonDetails(tile.item);
     setModalClosing(false);
-    setCardFlipped(false);
-    setCardHovering(false);
     setSelectedTile(tile);
   }, []);
 
@@ -167,14 +219,11 @@ function App() {
 
   const handleClosingStart = useCallback(() => {
     setModalClosing(true);
-    setCardHovering(false);
   }, []);
 
   const handleClose = useCallback(() => {
     setSelectedTile(null);
     setModalClosing(false);
-    setCardFlipped(false);
-    setCardHovering(false);
   }, []);
 
   const handleToggleUiHidden = useCallback(() => {
@@ -182,293 +231,303 @@ function App() {
     setUiHidden(prev => !prev);
   }, []);
 
-  const anyModalOpen = Boolean(selectedTile) || creditsOpen;
+  const anyModalOpen = Boolean(selectedTile) || creditsOpen || tourOpen;
   const anyBlurActive = (Boolean(selectedTile) && !modalClosing) || creditsOpen;
-  const pokeballOpen = Boolean(selectedTile) && !modalClosing && cardHovering && !cardFlipped;
-  const hudVisible = loaderPhase === 'done' && !selectedTile && !creditsOpen;
+  const returning = theme === 'light' && modalClosing && !reduce;
+  const hudInteractive = loaderPhase === 'done' && !anyModalOpen;
+  const hudVisible = hudInteractive || (returning && !creditsOpen && !tourOpen);
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
-      {bgMode === 'cubes' && (
-        <Cubes
-          gap={0.16}
-          faceColor={theme === 'light' ? '#ffffff' : '#1b1626'}
-          edgeColor={theme === 'light' ? 'rgba(173, 69, 99, 0.22)' : 'rgba(214, 146, 168, 0.28)'}
-          edgeWidth={1.15}
-          edgeStyle="solid"
-          faceOpacity={1}
-          shading={theme === 'light' ? 0.34 : 0.72}
-          maxAngle={42}
-          radius={3.2}
-          speed={1}
-          bounce={0.42}
-          brush={1}
-          perspective={0.32}
-          autoAnimate={true}
-          rippleOnClick={true}
-          rippleColor={theme === 'light' ? '#ad4563' : '#c65c7b'}
-          rippleSpeed={1}
-          intro={true}
-          atlasCanvas={atlas.canvas}
-          atlasCols={atlas.cols}
-          atlasRows={atlas.rows}
-          atlasReady={atlas.ready}
-          atlasVersion={atlas.version}
-          revealActive={loaderPhase === 'done'}
-          pointerOutRef={pointerRef}
-          pokemonItems={atlas.items}
-          onTileClick={handleTileClick}
-          onTilePrefetch={prefetchPokemonDetails}
-          activeType={activeType}
-          highlightedId={highlightedId}
-          focusNonce={focusNonce}
-          zoom={zoom}
-          lightMode={theme === 'light'}
-          modalOpen={anyModalOpen}
-          blurActive={anyBlurActive}
-        />
+    <div data-returning={returning} style={{ width: '100%', height: '100%', position: 'relative', overflow: 'hidden' }}>
+      <div ref={scene} className="gallery-scene" inert={anyModalOpen || loaderPhase !== 'done'}>
+        {bgMode === 'cubes' && (
+          <Cubes
+            onUnsupported={() => setBgMode('lines')}
+            gap={0.16}
+            faceColor={theme === 'light' ? '#ffffff' : '#1b1626'}
+            edgeColor={theme === 'light' ? 'rgba(173, 69, 99, 0.22)' : 'rgba(214, 146, 168, 0.28)'}
+            edgeWidth={1.15}
+            edgeStyle="solid"
+            faceOpacity={1}
+            shading={theme === 'light' ? 0.34 : 0.72}
+            maxAngle={42}
+            radius={3.2}
+            speed={1}
+            bounce={0.42}
+            brush={1}
+            perspective={0.32}
+            autoAnimate={!searchBusy && !highlightedId && activeType === 'all'}
+            rippleOnClick={true}
+            rippleColor={theme === 'light' ? '#ad4563' : '#c65c7b'}
+            rippleSpeed={1}
+            intro={true}
+            atlasCanvas={atlas.canvas}
+            atlasCols={atlas.cols}
+            atlasRows={atlas.rows}
+            atlasReady={atlas.ready}
+            atlasVersion={atlas.version}
+            revealActive={revealing}
+            cameraRef={camera}
+            pointerOutRef={pointerRef}
+            pokemonItems={atlas.items}
+            onTileClick={handleTileClick}
+            onTilePrefetch={prefetchPokemonDetails}
+            activeType={activeType}
+            highlightedId={highlightedId}
+            focusNonce={focusNonce}
+            zoom={zoom}
+            lightMode={theme === 'light'}
+            modalOpen={anyModalOpen}
+            blurActive={anyBlurActive}
+          />
+        )}
+
+        {(bgMode === 'lines' || bgMode === 'hex') && (
+          <GalleryCanvas key={bgMode}
+            variant={bgMode}
+            atlasCanvas={atlas.canvas}
+            atlasCols={atlas.cols}
+            atlasRows={atlas.rows}
+            atlasReady={atlas.ready}
+            atlasVersion={atlas.version}
+            revealActive={revealing}
+            cameraRef={camera}
+            pointerOutRef={pointerRef}
+            pokemonItems={atlas.items}
+            onTileClick={handleTileClick}
+            onTilePrefetch={prefetchPokemonDetails}
+            activeType={activeType}
+            highlightedId={highlightedId}
+            focusNonce={focusNonce}
+            zoom={zoom}
+            lightMode={theme === 'light'}
+            modalOpen={anyModalOpen}
+            blurActive={anyBlurActive}
+          />
+        )}
+      </div>
+      {loaderPhase !== 'done' && (
+        <GalleryIntro reduce={reduce} revealing={revealing} failed={failed} />
       )}
+      {tourOpen && <Tour atlas={atlas} onFinish={() => {
+        rememberTour();
+        setTourOpen(false);
+        requestAnimationFrame(() => document.querySelector('.credits-trigger')?.focus({ preventScroll: true }));
+      }} />}
 
-      {(bgMode === 'lines' || bgMode === 'hex') && (
-        <GalleryCanvas
-          variant={bgMode}
-          atlasCanvas={atlas.canvas}
-          atlasCols={atlas.cols}
-          atlasRows={atlas.rows}
-          atlasReady={atlas.ready}
-          atlasVersion={atlas.version}
-          revealActive={loaderPhase === 'done'}
-          pointerOutRef={pointerRef}
+      <div inert={!hudInteractive} style={{ display: 'contents' }}>
+        <SearchHighlightBar
+          onInteractionChange={setSearchBusy}
+          visible={hudVisible}
+          uiHidden={uiHidden}
+          onToggleUiHidden={handleToggleUiHidden}
           pokemonItems={atlas.items}
-          onTileClick={handleTileClick}
-          onTilePrefetch={prefetchPokemonDetails}
           activeType={activeType}
-          highlightedId={highlightedId}
-          focusNonce={focusNonce}
-          zoom={zoom}
-          lightMode={theme === 'light'}
-          modalOpen={anyModalOpen}
-          blurActive={anyBlurActive}
+          onTypeChange={setActiveType}
+          onSelectPokemon={handleSelectSearchPokemon}
+          onClearHighlight={() => setHighlightedId(null)}
+          bgModes={BG_MODES}
+          bgMode={bgMode}
+          onBgModeChange={changeGrid}
         />
-      )}
-
-      <SearchHighlightBar
-        visible={hudVisible}
-        uiHidden={uiHidden}
-        onToggleUiHidden={handleToggleUiHidden}
-        pokemonItems={atlas.items}
-        activeType={activeType}
-        onTypeChange={setActiveType}
-        onSelectPokemon={handleSelectSearchPokemon}
-        onClearHighlight={() => setHighlightedId(null)}
-        bgModes={BG_MODES}
-        bgMode={bgMode}
-        onBgModeChange={nextMode => {
-          if (bgMode === nextMode) return;
-          playTileTapSfx();
-          setBgMode(nextMode);
-        }}
-      />
-
+      </div>
       <PokemonModal
         selection={selectedTile}
         lightMode={theme === 'light'}
         onClosingStart={handleClosingStart}
         onClose={handleClose}
-        onCardHoverChange={setCardHovering}
-        onCardFlipChange={setCardFlipped}
-        loaderPhase={loaderPhase}
-        getDockTarget={getDockTarget}
-        onDockComplete={handleDockComplete}
       />
 
-      <div
-        className={`bottom-left-dock${hudVisible ? ' bottom-left-dock--visible' : ''}${uiHidden ? ' bottom-left-dock--ui-hidden' : ''}`}
-      >
+      <div inert={!hudInteractive} style={{ display: 'contents' }}>
         <div
-          className={`zoom-dock${uiHidden ? ' zoom-dock--hidden' : ''}`}
-          role="group"
-          aria-label="Zoom controls"
-          aria-hidden={uiHidden}
+          className={`bottom-left-dock${hudVisible ? ' bottom-left-dock--visible' : ''}${uiHidden ? ' bottom-left-dock--ui-hidden' : ''}`}
         >
-          <button
-            type="button"
-            className="zoom-dock-btn"
-            onClick={handleZoomOut}
-            disabled={zoomIdx === 0}
-            aria-label="Zoom out"
-            title="Zoom out"
+          <div
+            className={`zoom-dock${uiHidden ? ' zoom-dock--hidden' : ''}`}
+            role="group"
+            aria-label="Zoom controls"
+            aria-hidden={uiHidden}
           >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              aria-hidden="true"
+            <button
+              type="button"
+              className="zoom-dock-btn"
+              onClick={handleZoomOut}
+              disabled={zoomIdx === 0}
+              aria-label="Zoom out"
+              title="Zoom out"
             >
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </button>
-          <span className="zoom-dock-sep" aria-hidden="true" />
-          <span className="zoom-dock-readout" aria-live="polite">
-            {zoom.toFixed(1)}×
-          </span>
-          <span className="zoom-dock-sep" aria-hidden="true" />
-          <button
-            type="button"
-            className="zoom-dock-btn"
-            onClick={handleZoomIn}
-            disabled={zoomIdx === ZOOM_STEPS.length - 1}
-            aria-label="Zoom in"
-            title="Zoom in"
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+            <span className="zoom-dock-sep" aria-hidden="true" />
+            <span className="zoom-dock-readout" aria-live="polite">
+              {zoom.toFixed(1)}×
+            </span>
+            <span className="zoom-dock-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="zoom-dock-btn"
+              onClick={handleZoomIn}
+              disabled={zoomIdx === ZOOM_STEPS.length - 1}
+              aria-label="Zoom in"
+              title="Zoom in"
+            >
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+          </div>
+
+          <a
+            href="https://aistudio-by-rd.vercel.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="social-x-btn"
+            aria-label="Visit RD Showcase"
+            title="Visit RD Showcase"
+            onClick={() => playTileTapSfx()}
           >
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-          </button>
+            <img
+              src="/main_logo.png"
+              alt="RD Showcase"
+              className="social-x-avatar"
+              draggable={false}
+            />
+          </a>
         </div>
 
-        <a
-          href="https://aistudio-by-rd.vercel.app/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="social-x-btn"
-          aria-label="Visit RD Showcase"
-          title="Visit RD Showcase"
-          onClick={() => playTileTapSfx()}
-        >
-          <img
-            src="/main_logo.png"
-            alt="RD Showcase"
-            className="social-x-avatar"
-            draggable={false}
-          />
-        </a>
+        <div className={`bottom-actions${hudVisible && !uiHidden ? ' bottom-actions--visible' : ''}`}>
+          <button
+            type="button"
+            className="theme-trigger"
+            onClick={handleToggleTheme}
+            aria-pressed={theme === 'light'}
+            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+          >
+            {theme === 'light' ? (
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+              </svg>
+            ) : (
+              <svg
+                width="11"
+                height="11"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="5" />
+                <line x1="12" y1="1" x2="12" y2="3" />
+                <line x1="12" y1="21" x2="12" y2="23" />
+                <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+                <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+                <line x1="1" y1="12" x2="3" y2="12" />
+                <line x1="21" y1="12" x2="23" y2="12" />
+                <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+                <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
+              </svg>
+            )}
+            <span className="theme-label">{theme === 'light' ? 'Dark' : 'Light'}</span>
+          </button>
+
+          <span className="bottom-actions-sep" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="sound-trigger"
+            onClick={handleToggleSound}
+            aria-pressed={!muted}
+            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+          >
+            {muted ? (
+              <svg
+                width="11.5"
+                height="11.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="23" y1="9" x2="17" y2="15" />
+                <line x1="17" y1="9" x2="23" y2="15" />
+              </svg>
+            ) : (
+              <svg
+                width="11.5"
+                height="11.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              </svg>
+            )}
+            <span className="sound-label">{muted ? 'Muted' : 'Sound'}</span>
+          </button>
+
+          <span className="bottom-actions-sep" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="credits-trigger"
+            aria-label="Open Credits & Info"
+            onClick={() => { setCreditsLoaded(true); setCreditsOpen(true); }}
+          >
+            <Info size={11} strokeWidth={2.2} aria-hidden="true" />
+            <span>Credits</span>
+          </button>
+        </div>
       </div>
+      {creditsLoaded && <Suspense fallback={null}>
+        <CreditsModal open={creditsOpen} onClose={() => setCreditsOpen(false)}
+          onTour={() => { setCreditsOpen(false); setTourOpen(true); }} />
+      </Suspense>}
 
-      <div className={`bottom-actions${hudVisible && !uiHidden ? ' bottom-actions--visible' : ''}`}>
-        <button
-          type="button"
-          className="theme-trigger"
-          onClick={handleToggleTheme}
-          aria-pressed={theme === 'light'}
-          aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-        >
-          {theme === 'light' ? (
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-            </svg>
-          ) : (
-            <svg
-              width="11"
-              height="11"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="5" />
-              <line x1="12" y1="1" x2="12" y2="3" />
-              <line x1="12" y1="21" x2="12" y2="23" />
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
-              <line x1="1" y1="12" x2="3" y2="12" />
-              <line x1="21" y1="12" x2="23" y2="12" />
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
-            </svg>
-          )}
-          <span className="theme-label">{theme === 'light' ? 'Dark' : 'Light'}</span>
-        </button>
-
-        <span className="bottom-actions-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className="sound-trigger"
-          onClick={handleToggleSound}
-          aria-pressed={!muted}
-          aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
-        >
-          {muted ? (
-            <svg
-              width="11.5"
-              height="11.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <line x1="23" y1="9" x2="17" y2="15" />
-              <line x1="17" y1="9" x2="23" y2="15" />
-            </svg>
-          ) : (
-            <svg
-              width="11.5"
-              height="11.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-            </svg>
-          )}
-          <span className="sound-label">{muted ? 'Muted' : 'Sound'}</span>
-        </button>
-
-        <span className="bottom-actions-sep" aria-hidden="true" />
-
-        <button
-          type="button"
-          className="credits-trigger"
-          aria-label="Open Credits & Info"
-          onClick={() => setCreditsOpen(true)}
-        >
-          <Info size={11} strokeWidth={2.2} aria-hidden="true" />
-          <span>Credits</span>
-        </button>
-      </div>
-
-      <CreditsModal open={creditsOpen} onClose={() => setCreditsOpen(false)} />
-
-      <PokeballCursor
-        visible={loaderPhase === 'done'}
-        isOpen={pokeballOpen}
+      <PrismCursor
+        visible={loaderPhase === 'done' && !tourOpen}
         pointerRef={pointerRef}
       />
     </div>

@@ -1,0 +1,123 @@
+.gallery-scene { height: 100%; }
+.prism-intro {
+  position:fixed; inset:0; z-index:40; background:var(--bg-page);
+  transition:opacity .55s ease-in-out;
+}
+.prism-intro[data-reveal=true] { opacity:0; pointer-events:none; }
+.prism-intro button {
+  position:absolute; top:75%; left:50%; transform:translateX(-50%);
+  cursor:pointer !important; padding:10px 16px; background:var(--ui-bg); border-radius:24px;
+}
+
+.tour {
+  position: fixed; inset: 0; margin: 0; border: 0; outline: none;
+  width: 100%; height: 100dvh; max-width: none; max-height: none;
+  background: radial-gradient(ellipse 68% 85% at 50% 48%, #211926 6%, #171321f5 52%, #171321af);
+  color: var(--ui-text); --tour-font: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  font: 600 13px/1.4 var(--tour-font); text-align: center;
+  overscroll-behavior: contain; animation: tour-fade .5s ease-out;
+}
+.tour[open] { display: grid; grid-template-rows: 1fr auto 1fr; }
+.tour::backdrop { background:transparent; }
+:root[data-theme='light'] .tour {
+  background: radial-gradient(ellipse 68% 85% at 50% 48%, #fff7fa 6%, #fffffff7 52%, #ffffffbd);
+}
+.gallery-scene:has(+ .tour[open]) { filter:blur(6px); }
+.tour, .tour * { cursor:auto !important; }
+.tour button, .tour button * { cursor:pointer !important; }
+.tour header, .tour footer, .tour-next, .tour-steps, .tour-query {
+  display:flex; align-items:center; justify-content:center; gap:10px;
+}
+.tour header { align-self:start; justify-content:space-between; padding:clamp(10px,3vh,30px) 4vw; }
+.tour strong { font:800 19px var(--font-display); color:var(--ui-wordmark-color); }
+.tour button { border:0; outline:none; font:inherit; padding:8px 14px; min-height:36px; border-radius:30px; color:var(--ui-text-secondary); }
+.tour button:hover, .tour-replay:hover { background-color:var(--ui-bg-hover); }
+.tour button:focus-visible { text-decoration:underline; text-underline-offset:4px; }
+.tour .tour-next { background:var(--ui-active-bg); color:white; padding:8px 18px; gap:7px; box-shadow:0 6px 24px var(--ui-accent-soft); }
+.tour-next:hover { filter:brightness(1.1); }
+.tour-stage { width:min(94vw,560px); margin:auto; padding-bottom:20px; }
+.tour-steps { margin:20px auto; gap:6px; }
+.tour-steps i { width:6px; height:6px; border-radius:6px; background:var(--ui-border-strong); transition:width .25s; }
+.tour-steps i[data-active=true] { width:24px; background:var(--ui-accent); }
+.tour h2 { font:700 clamp(25px,3.4vw,36px)/1.2 var(--tour-font); letter-spacing:-.035em; margin:20px auto 8px; text-wrap:balance; }
+.tour p { color:var(--ui-text-secondary); font:500 clamp(14px,1.5vw,16px)/1.55 var(--tour-font); margin:0 auto; max-width:min(92%,44ch); text-wrap:balance; }
+.tour-content { animation:tour-in .34s ease-out both; }
+.tour-replay { color:var(--ui-accent); font-weight:700; font-size:12px; padding:6px 0; }
+.tour-demo {
+  position:relative; display:grid; place-items:center; align-content:center; gap:24px;
+  height:clamp(220px,35dvh,290px); perspective:850px;
+  background:radial-gradient(ellipse,var(--ui-accent-soft),transparent 70%);
+}
+.tour-demo:has(.tour-mosaic) { overflow:hidden; mask-image:radial-gradient(ellipse closest-side,black 56%,transparent 100%); }
+.tour-mosaic { position:absolute; width:560px; display:grid; grid-template-columns:repeat(7,1fr); animation:pan-demo 4s ease-in-out infinite alternate; }
+.tour-mosaic canvas { width:80px; padding:10px; border:1px solid var(--ui-border); }
+.tour-drag, .tour-save { position:absolute; padding:8px; background:var(--ui-bg); border-radius:50%; box-shadow:var(--ui-shadow); }
+.tour-drag { animation:drag-demo 4s ease-in-out infinite alternate; width:42px; height:42px; }
+.tour-query { justify-content:start; border:1px solid var(--ui-border); background:var(--ui-bg); padding:12px 18px; width:215px; border-radius:24px; }
+.tour-query span { animation:type-demo 3s steps(7) infinite; }
+.tour-result { padding:10px; background:var(--ui-accent-soft); box-shadow:0 0 0 2px var(--ui-accent),0 0 24px var(--ui-accent-soft); animation:found-demo 3s infinite; }
+.tour-result canvas { width:96px; }
+.tour-card { position:relative; height:clamp(186px,29dvh,240px); aspect-ratio:1050/1468; border-radius:12px; animation:flip-demo 4.6s ease-in-out infinite; transform-style:preserve-3d; }
+.tour-card > * {
+  position:absolute; inset:0; width:100%; height:100%; border-radius:inherit; overflow:hidden;
+  backface-visibility:hidden; -webkit-backface-visibility:hidden;
+  box-shadow:var(--ui-shadow),0 0 0 1px var(--ui-border-strong);
+}
+.tour-card-front {
+  display:grid; place-items:center; align-content:center; background:var(--bg-page);
+  transform:translateZ(.5px); gap:12px; font:700 17px var(--font-display);
+}
+.tour-card-front canvas { width:76%; aspect-ratio:1; }
+.tour-card-back { transform:rotateY(180deg) translateZ(.5px); }
+.tour-save { width:36px; height:36px; left:calc(50% + clamp(67px,10.4dvh,86px) + 12px); top:calc(50% - 18px); animation:save-demo 4.6s infinite; }
+@keyframes tour-fade { from { opacity:0; } }
+@keyframes tour-in { from { opacity:0; transform:translateY(7px); } }
+@keyframes pan-demo { from { transform:translateX(-18px); } to { transform:scale(1.27) translateX(23px); } }
+@keyframes drag-demo { from { transform:translate(-30px,12px); } to { transform:translate(38px,-10px); } }
+@keyframes type-demo { 0% { clip-path:inset(0 100% 0 0); } 40%,100% { clip-path:inset(0); } }
+@keyframes found-demo { 0%,32% { opacity:.25; transform:scale(.78); } 55%,100% { opacity:1; transform:scale(1); } }
+@keyframes flip-demo { 0%,100% { transform:rotateY(0); } 12% { transform:rotateY(0); } 38%,68% { transform:rotateY(180deg); } 94% { transform:rotateY(0); } }
+@keyframes save-demo { 0%,65% { opacity:0; transform:translateY(-8px); } 80%,100% { opacity:1; } }
+
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-theme='light'] .gallery-scene { --gallery-dim:.95; }
+  .gallery-scene { transition:filter .36s ease; }
+  .gallery-scene :is(.gallery-canvas,.cubes-canvas) {
+    filter:blur(0) brightness(1);
+    transition:filter .42s ease-out, scale .42s ease-out;
+  }
+  .gallery-scene :is(.gallery-canvas--blurred,.cubes-canvas--blurred) {
+    filter:blur(8px) brightness(var(--gallery-dim, .68));
+    transition:filter .68s cubic-bezier(.42,0,.32,1) .04s, scale .5s ease;
+  }
+  .gallery-canvas--blurred, .cubes-canvas--blurred { scale:.97; }
+  /* Overlap the controls with the last part of the 500ms light card return.
+     All transitions finish before the modal releases the gallery. */
+  [data-returning=true] {
+    --gallery-return: .48s cubic-bezier(.35,0,.48,1);
+  }
+  [data-returning=true] .gallery-scene :is(.gallery-canvas,.cubes-canvas) {
+    transition:filter var(--gallery-return), scale .48s ease-in-out;
+  }
+  /* Clear the white wash before unmounting the modal, including over the HUD. */
+  :root[data-theme='light'] [data-returning=true] .pokemon-modal-backdrop {
+    background-color:rgba(255,255,255,0);
+    transition:background-color var(--gallery-return);
+  }
+  [data-returning=true] :is(.pokeprism-hud,.bottom-left-dock,.bottom-actions,.hud-edge-fade) {
+    transition:opacity .32s ease-in-out .15s, transform .34s cubic-bezier(.22,.65,.3,1) .15s;
+  }
+  .pokemon-download-btn[data-result=saved] svg { animation:saved .42s ease-out; }
+}
+@keyframes saved { 45% { transform:translateY(3px) scale(1.18); } }
+@media (prefers-reduced-motion:reduce) {
+  .prism-intro *, .tour, .tour *, .tour { animation:none !important; transition:none !important; }
+}
+@media (max-height:530px) {
+  .tour-demo { height:130px; transform:scale(.6); }
+  .tour h2 { margin-top:8px; font-size:25px; }
+  .tour-steps { margin:10px auto; }
+  .tour header { padding-block:0; }
+  .tour-stage { padding-bottom:6px; }
+}
+@media (max-width:540px) { .tour p { min-height:3.1em; } }

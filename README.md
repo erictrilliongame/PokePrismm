@@ -1,32 +1,20 @@
 # PokéPrismm
 
-A simple, interactive Pokémon gallery where you can browse Pokémon on a smooth canvas, open any of them as a 3D holographic card, and download the card as a PNG.
+[Explore the live gallery](https://pokeprismm.vercel.app)
 
-## What you can do
+Find a Pokémon by name, Pokédex number, or type. Switch between Hex, Lines, and Cubes without losing your place. Open a card to tilt it, flip it, and save it as a PNG.
 
-- **Explore the grid** — Pan around, zoom in/out, and hover over Pokémon across the canvas.
-- **Switch backgrounds** — Choose between `Hex`, `Lines`, and `Cubes` canvas styles.
-- **Search & filter** — Find any Pokémon by name or Pokédex ID, or filter the gallery by elemental type.
-- **Inspect 3D cards** — Click any Pokémon to view its interactive 3D card, tilt it, flip it, switch card editions or forms, and save it as a PNG.
-- **Themes & audio** — Switch between Dark Mode and Light Mode (styled with Sanzo Wada's Old Rose palette) and toggle subtle sound effects.
+[![Charizard Gmax holographic card in the light-theme Pokémon gallery](docs/gallery.png)](https://pokeprismm.vercel.app)
 
 ## Run locally
 
-```bash
-npm install
+Use Node.js 22.12+ and npm.
+
+```sh
+npm ci
 npm run dev
 ```
 
-To build for production:
+Built with React, Vite, Three.js, and [PokéAPI](https://pokeapi.co/), with help from [Codex](https://openai.com/codex/).
 
-```bash
-npm run build
-```
-
-## Built with
-
-React, Vite, Three.js, Tailwind CSS, Framer Motion, Lucide Icons, and [PokéAPI](https://pokeapi.co/).
-
-## Disclaimer
-
-PokéPrismm is an unofficial, non-commercial fan project made for learning and creative coding. Pokémon, character names, and official artwork belong to © Pokémon / Nintendo / Creatures Inc. / GAME FREAK inc.
+Unofficial fan project. Pokémon and its artwork belong to their respective owners.

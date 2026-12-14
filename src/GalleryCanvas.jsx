@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { entrance, filterWeight, updateFilter } from './lib/galleryMotion';
 import { TYPE_COLORS } from './SearchHighlightBar';
 import './GalleryCanvas.css';
 
@@ -50,6 +51,7 @@ export default function GalleryCanvas({
   atlasReady = false,
   atlasVersion = 0,
   revealActive = false,
+  cameraRef,
   pointerOutRef = null,
   pokemonItems = null,
   onTileClick = null,
@@ -64,6 +66,8 @@ export default function GalleryCanvas({
   className = '',
   ...rest
 }) {
+  const initialZoom = useRef(zoom);
+  const lastFocus = useRef(focusNonce);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const labelRef = useRef(null);
@@ -97,26 +101,14 @@ export default function GalleryCanvas({
   }, [revealActive]);
 
   useEffect(() => {
-    const items = pokemonItems;
-    const filterOn = Boolean(activeType && activeType !== 'all');
-    let matchSet = null;
-    if (filterOn && items?.length) {
-      matchSet = new Uint8Array(items.length);
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i];
-        matchSet[i] = item && Array.isArray(item.types) && item.types.includes(activeType) ? 1 : 0;
-      }
-    }
-    let highlightIdx = -1;
-    if (highlightedId != null && highlightedId !== '' && items?.length) {
-      highlightIdx = items.findIndex(item => item && String(item.id) === String(highlightedId));
-    }
-    filterMapRef.current = { active: filterOn, matchSet, highlightIdx };
+    filterMapRef.current = updateFilter(filterMapRef.current, pokemonItems || [], activeType, highlightedId);
     wakeRef.current?.();
   }, [pokemonItems, atlasReady, atlasVersion, activeType, highlightedId]);
 
   useEffect(() => {
     if (!highlightedId || !focusNonce || !revealActive) return;
+    if (lastFocus.current === focusNonce) return;
+    lastFocus.current = focusNonce;
     focusPokemonRef.current?.(highlightedId);
   }, [highlightedId, focusNonce, revealActive]);
 
@@ -126,7 +118,7 @@ export default function GalleryCanvas({
 
   useLayoutEffect(() => {
     drawNowRef.current?.();
-  }, [variant, lightMode, atlasReady, atlasVersion, modalOpen]);
+  }, [variant, lightMode, atlasReady, atlasVersion]);
 
   useEffect(() => {
     wakeRef.current?.();
@@ -140,6 +132,7 @@ export default function GalleryCanvas({
     if (!ctx) return undefined;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+    const revealMs = cameraRef.current ? 580 : 900;
     const state = {
       alive: true,
       raf: 0,
@@ -156,8 +149,9 @@ export default function GalleryCanvas({
       targetOffsetY: 0,
       vx: 0,
       vy: 0,
-      zoomCurrent: clamp(num(zoom, 1), MIN_ZOOM, MAX_ZOOM),
-      zoomTarget: clamp(num(zoom, 1), MIN_ZOOM, MAX_ZOOM),
+      zoomCurrent: clamp(num(initialZoom.current, 1), MIN_ZOOM, MAX_ZOOM),
+      zoomTarget: clamp(num(initialZoom.current, 1), MIN_ZOOM, MAX_ZOOM),
+      revealStart: performance.now(),
       revealReady: Boolean(settingsRef.current.revealActive),
       revealProgress: reduce && settingsRef.current.revealActive ? 1 : 0,
       revealFinished: reduce && settingsRef.current.revealActive,
@@ -269,6 +263,14 @@ export default function GalleryCanvas({
       ctx.fillStyle = isLight ? '#ffffff' : '#171321';
       ctx.fillRect(0, 0, state.width, state.height);
 
+      const midX = state.width / 2;
+      const midY = state.height / 2;
+      const [ci, cj] = nearestCell(v, layout, state.offsetX + midX, state.offsetY + midY);
+      const [mx, my] = centerOf(v, layout, ci, cj);
+      cameraRef.current = { i: ci, j: cj, dx: (state.offsetX + midX - mx) / layout.stepX,
+        dy: (state.offsetY + midY - my) / layout.stepY };
+      const radius = Math.hypot(midX, midY);
+      const now = performance.now();
       const i0 = Math.floor((state.offsetX - size) / layout.stepX) - 1;
       const i1 = Math.ceil((state.offsetX + state.width + size) / layout.stepX) + 1;
       const j0 = Math.floor((state.offsetY - size) / layout.stepY) - 1;
@@ -281,13 +283,22 @@ export default function GalleryCanvas({
       const srcCell = hasAtlas ? Math.floor(atlas.width / cols) : 0;
       const filterState = filterMapRef.current;
 
-      // 1.Variant-specific cell backing & Pokémon artwork
+      const pop = reduce ? 0 : Math.sin(Math.PI * clamp((now - filterState.start) / 240, 0, 1));
+      const drawArt = (gx, gy, x, y, amount, artSize, hover) => {
+        if (amount <= 0) return;
+        const weight = filterWeight(filterState, gy * cols + gx, now);
+        const scale = (0.58 + 0.42 * amount) * (1 + 0.09 * hover + 0.07 * weight * pop);
+        const w = artSize * scale;
+        const lift = (1 - amount) * size * 0.14 - hover * size * 0.045;
+        ctx.globalAlpha = amount * (0.2 + 0.8 * weight);
+        ctx.drawImage(atlas, gx * srcCell, gy * srcCell, srcCell, srcCell,
+          x - w / 2, y - w / 2 + lift, w, w);
+        ctx.globalAlpha = 1;
+      };
       if (v === 'lines') {
-        // Pure static hairline grid + clean Pokémon artwork inside each box (zero animation)
         if (hasAtlas && (state.revealReady || state.revealFinished)) {
           const artPad = size * 0.11;
           const artSize = Math.max(4, size - artPad * 2);
-          const artHalf = artSize * 0.5;
           for (let i = i0; i <= i1; i += 1) {
             for (let j = j0; j <= j1; j += 1) {
               const [cx, cy] = centerOf(v, layout, i, j);
@@ -296,29 +307,24 @@ export default function GalleryCanvas({
               const gx = posMod(i + j * 11, cols);
               const gy = posMod(j, rows);
               const idx = gy * cols + gx;
-              const dimmed = filterState.active && filterState.matchSet && !filterState.matchSet[idx];
               const focused = filterState.highlightIdx >= 0 && idx === filterState.highlightIdx;
 
-              ctx.globalAlpha = dimmed ? 0.2 : 1;
               if (focused) {
                 ctx.fillStyle = isLight ? 'rgba(179, 75, 105, 0.14)' : 'rgba(198, 92, 124, 0.2)';
                 ctx.fillRect(x - size * 0.5, y - size * 0.5, size, size);
               }
-              ctx.drawImage(
-                atlas,
-                gx * srcCell,
-                gy * srcCell,
-                srcCell,
-                srcCell,
-                x - artHalf,
-                y - artHalf,
-                artSize,
-                artSize
-              );
+              const order = clamp(0.38 * x / state.width + 0.62 * y / state.height, 0, 1);
+              const amount = entrance(state.revealProgress, order);
+              const distance = Math.hypot(x - state.spotX, y - state.spotY);
+              const hover = reduce ? 0 : state.spotPower * clamp(1 - distance / size, 0, 1) ** 2;
+              drawArt(gx, gy, x, y, amount, artSize, hover);
               if (focused) {
                 ctx.strokeStyle = isLight ? 'rgba(173, 69, 99, 0.92)' : 'rgba(218, 114, 145, 0.94)';
                 ctx.lineWidth = 2;
+                ctx.shadowColor = ctx.strokeStyle;
+                ctx.shadowBlur = 10;
                 ctx.strokeRect(x - size * 0.5 + 1, y - size * 0.5 + 1, size - 2, size - 2);
+                ctx.shadowBlur = 0;
               }
             }
           }
@@ -332,12 +338,12 @@ export default function GalleryCanvas({
         for (let i = i0; i <= i1; i += 1) {
           const lx = Math.round(i * layout.stepX - state.offsetX) + 0.5;
           ctx.moveTo(lx, 0);
-          ctx.lineTo(lx, state.height);
+          ctx.lineTo(lx, state.height * Math.min(1, state.revealProgress * 1.6));
         }
         for (let j = j0; j <= j1; j += 1) {
           const ly = Math.round(j * layout.stepY - state.offsetY) + 0.5;
           ctx.moveTo(0, ly);
-          ctx.lineTo(state.width, ly);
+          ctx.lineTo(state.width * Math.min(1, state.revealProgress * 1.6), ly);
         }
         ctx.stroke();
         return;
@@ -346,7 +352,6 @@ export default function GalleryCanvas({
       if (v === 'hex') {
         const r = layout.radius - 1.5;
         const artSize = Math.max(4, size * 0.72);
-        const artHalf = artSize * 0.5;
         const spotReach = size * 2.1;
 
         for (let i = i0; i <= i1; i += 1) {
@@ -357,7 +362,8 @@ export default function GalleryCanvas({
             const dist = Math.hypot(x - state.spotX, y - state.spotY);
             const proximity = state.spotPower > 0.01 ? clamp(1 - dist / spotReach, 0, 1) * state.spotPower : 0;
 
-            let dimmed = false;
+            const amount = entrance(state.revealProgress, Math.hypot(x - midX, y - midY) / radius);
+            if (!amount) continue;
             let focused = false;
             let gx = 0;
             let gy = 0;
@@ -365,13 +371,12 @@ export default function GalleryCanvas({
               gx = posMod(i + j * 11, cols);
               gy = posMod(j, rows);
               const idx = gy * cols + gx;
-              dimmed = filterState.active && filterState.matchSet && !filterState.matchSet[idx];
               focused = filterState.highlightIdx >= 0 && idx === filterState.highlightIdx;
             }
 
             ctx.save();
             ctx.beginPath();
-            traceHex(ctx, x, y, r);
+            traceHex(ctx, x, y, r * (0.72 + amount * 0.28));
             ctx.fillStyle = focused
               ? isLight
                 ? 'rgba(179, 75, 105, 0.14)'
@@ -383,23 +388,12 @@ export default function GalleryCanvas({
 
             if (hasAtlas && (state.revealReady || state.revealFinished)) {
               ctx.clip();
-              ctx.globalAlpha = dimmed ? 0.2 : 1;
-              ctx.drawImage(
-                atlas,
-                gx * srcCell,
-                gy * srcCell,
-                srcCell,
-                srcCell,
-                x - artHalf,
-                y - artHalf,
-                artSize,
-                artSize
-              );
+              drawArt(gx, gy, x, y, amount, artSize, reduce ? 0 : proximity ** 3);
             }
             ctx.restore();
 
             ctx.beginPath();
-            traceHex(ctx, x, y, r);
+            traceHex(ctx, x, y, r * (0.72 + amount * 0.28));
             ctx.strokeStyle = focused
               ? isLight
                 ? 'rgba(173, 69, 99, 0.92)'
@@ -408,7 +402,14 @@ export default function GalleryCanvas({
                 ? `rgba(173, 69, 99, ${(0.14 + proximity * 0.44).toFixed(3)})`
                 : `rgba(216, 152, 174, ${(0.15 + proximity * 0.48).toFixed(3)})`;
             ctx.lineWidth = focused ? 2 : 1 + proximity * 0.6;
+            ctx.globalAlpha = amount;
+            if (focused) {
+              ctx.shadowColor = ctx.strokeStyle;
+              ctx.shadowBlur = 10;
+            }
             ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = 1;
           }
         }
         return;
@@ -527,14 +528,14 @@ export default function GalleryCanvas({
       state.last = now;
 
       if (state.revealReady && !state.revealFinished) {
-        state.revealProgress = 1;
-        state.revealFinished = true;
+        state.revealProgress = reduce ? 1 : clamp((now - state.revealStart) / revealMs, 0, 1);
+        state.revealFinished = state.revealProgress === 1;
       }
 
       if (!state.drag.active && dt > 0) {
         if (Math.abs(state.zoomTarget - state.zoomCurrent) > 0.001) {
           const prevZoom = state.zoomCurrent;
-          const zGlide = 1 - Math.exp(-dt * 14);
+          const zGlide = reduce ? 1 : 1 - Math.exp(-dt * 14);
           const nextZoom = prevZoom + (state.zoomTarget - prevZoom) * zGlide;
           const settled = Math.abs(state.zoomTarget - nextZoom) < 0.001 ? state.zoomTarget : nextZoom;
           const ratio = settled / Math.max(prevZoom, 0.001);
@@ -559,7 +560,7 @@ export default function GalleryCanvas({
         const panDx = state.targetOffsetX - state.offsetX;
         const panDy = state.targetOffsetY - state.offsetY;
         if (Math.hypot(panDx, panDy) > 0.1) {
-          const glide = 1 - Math.exp(-dt * 20);
+          const glide = reduce ? 1 : 1 - Math.exp(-dt * 14);
           state.offsetX += panDx * glide;
           state.offsetY += panDy * glide;
         } else {
@@ -568,14 +569,12 @@ export default function GalleryCanvas({
         }
       }
 
-      if (s.variant !== 'lines' && dt > 0) {
+      if (dt > 0) {
         const want = state.inside && !s.modalOpen ? 1 : 0;
         state.spotPower += (want - state.spotPower) * (1 - Math.exp(-(want ? 12 : 6) * dt));
         const glide = 1 - Math.exp(-dt * 18);
         state.spotX += (state.pointerX - state.spotX) * glide;
         state.spotY += (state.pointerY - state.spotY) * glide;
-      } else if (s.variant === 'lines') {
-        state.spotPower = 0;
       }
 
       draw();
@@ -586,11 +585,11 @@ export default function GalleryCanvas({
           Math.hypot(state.targetOffsetX - state.offsetX, state.targetOffsetY - state.offsetY) > 0.1 ||
           Math.abs(state.zoomTarget - state.zoomCurrent) > 0.001);
       const spotting =
-        s.variant !== 'lines' &&
         (Math.abs((state.inside && !s.modalOpen ? 1 : 0) - state.spotPower) > 0.005 ||
           (state.inside && Math.hypot(state.pointerX - state.spotX, state.pointerY - state.spotY) > 0.5));
 
-      if ((coasting || spotting) && state.visible) {
+      const animating = (state.revealReady && !state.revealFinished) || performance.now() - filterMapRef.current.start < 240;
+      if ((coasting || spotting || animating) && state.visible) {
         state.raf = requestAnimationFrame(frame);
       } else {
         state.last = 0;
@@ -604,8 +603,9 @@ export default function GalleryCanvas({
 
     startRevealRef.current = () => {
       state.revealReady = true;
-      state.revealProgress = 1;
-      state.revealFinished = true;
+      state.revealStart = performance.now();
+      state.revealProgress = reduce ? 1 : 0;
+      state.revealFinished = reduce;
       wake();
     };
 
@@ -626,6 +626,7 @@ export default function GalleryCanvas({
       if (index < 0) return;
       const gx = index % cols;
       const gy = Math.floor(index / cols);
+      state.zoomCurrent = state.zoomTarget;
       const cellSz = BASE_CELL_PX * state.zoomTarget;
       const layout = layoutFor(s.variant, cellSz);
       const curJ = Math.round((state.offsetY + state.height * 0.5) / layout.stepY);
@@ -752,6 +753,7 @@ export default function GalleryCanvas({
     const onDown = event => {
       const s = settingsRef.current;
       if (s.modalOpen || !state.revealFinished) return;
+      if (!event.isPrimary) return;
       if (event.pointerType !== 'touch' && event.button !== 0) return;
       if (state.drag.active) return;
       if (
@@ -789,7 +791,7 @@ export default function GalleryCanvas({
       const staleDrag = performance.now() - state.drag.lastTime > 90;
       state.drag.active = false;
       state.drag.pointerId = null;
-      if (staleDrag) {
+      if (staleDrag || reduce) {
         state.vx = 0;
         state.vy = 0;
       }
@@ -846,6 +848,13 @@ export default function GalleryCanvas({
     window.addEventListener('blur', onLeave);
 
     resize();
+    if (cameraRef.current) {
+      const { i, j, dx, dy } = cameraRef.current;
+      const layout = layoutFor(variant, activeCellSize());
+      const [cx, cy] = centerOf(variant, layout, i, j);
+      state.offsetX = state.targetOffsetX = cx + dx * layout.stepX - state.width / 2;
+      state.offsetY = state.targetOffsetY = cy + dy * layout.stepY - state.height / 2;
+    }
     draw();
     drawNowRef.current = () => {
       resize();
@@ -872,7 +881,7 @@ export default function GalleryCanvas({
       focusPokemonRef.current = null;
       setZoomRef.current = null;
     };
-  }, []);
+  }, [cameraRef, variant]);
 
   return (
     <div

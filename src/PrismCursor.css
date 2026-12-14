@@ -1,0 +1,17 @@
+.prism-cursor {
+  position:fixed;
+  top:0;
+  left:0;
+  z-index:100;
+  pointer-events:none;
+  width:38px;
+  opacity:0;
+  will-change:transform;
+  filter:drop-shadow(0 2px 3px #12091e66);
+}
+.prism-cursor svg { display:block; width:100%; overflow:visible; transform-origin:6.25% 6.25%; }
+@media (prefers-reduced-motion:no-preference) {
+  .prism-cursor svg { transition:transform .16s ease-out; }
+  .prism-cursor[data-pressed] svg { transform:scale(.94); }
+}
+@media (pointer:coarse) { .prism-cursor { display:none; } }
