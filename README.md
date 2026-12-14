@@ -15,6 +15,8 @@ npm ci
 npm run dev
 ```
 
+Push to `main` to publish changes automatically on Vercel.
+
 Built with React, Vite, Three.js, and [PokéAPI](https://pokeapi.co/), with help from [Codex](https://openai.com/codex/).
 
 Unofficial fan project. Pokémon and its artwork belong to their respective owners.
