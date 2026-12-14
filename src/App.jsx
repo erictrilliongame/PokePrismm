@@ -11,7 +11,7 @@ import { needsTour, rememberTour } from './lib/tour';
 import './Experience.css';
 import './CreditsModal.css';
 import SearchHighlightBar from './SearchHighlightBar';
-import { isSoundMuted, playTileTapSfx, setSoundMuted } from './soundEffects';
+import { isSoundMuted, playTileTapSfx, setSoundMuted, installAudioActivation, setMusicCardOpen } from './soundEffects';
 import { ATLAS_COLS, ATLAS_ROWS, buildPokemonAtlas } from './pokemonAtlas';
 
 const CreditsModal = lazy(() => import('./components/CreditsModal'));
@@ -53,6 +53,8 @@ function App() {
     version: 0
   });
   const [selectedTile, setSelectedTile] = useState(null);
+  useEffect(installAudioActivation, []);
+  useEffect(() => setMusicCardOpen(Boolean(selectedTile)), [selectedTile]);
   const [modalClosing, setModalClosing] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [searchBusy, setSearchBusy] = useState(false);
@@ -471,7 +473,7 @@ function App() {
             className="sound-trigger"
             onClick={handleToggleSound}
             aria-pressed={!muted}
-            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+            aria-label={muted ? 'Unmute music and sound effects' : 'Mute music and sound effects'}
           >
             {muted ? (
               <svg

@@ -15,8 +15,19 @@ npm ci
 npm run dev
 ```
 
-Push to `main` to publish changes automatically on Vercel.
-
 Built with React, Vite, Three.js, and [PokéAPI](https://pokeapi.co/), with help from [Codex](https://openai.com/codex/).
 
 Unofficial fan project. Pokémon and its artwork belong to their respective owners.
+
+
+## Sound and credits
+
+Overworld modern loop by F_kaiba / Zuki_desu plays at 12% volume after interaction. The Sound button controls music and effects. Cards lower music to 5%. Preferences are saved locally.
+
+[Track and artist](https://opengameart.org/content/overworld-modern-loop) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · [Privacy and terms](public/policies.html)
+
+## Manual Vercel setup
+
+Import [PokePrismm-web](https://github.com/erictrilliongame/PokePrismm-web) in [Vercel](https://vercel.com/new). Choose Vite, repository root, Node.js 24, install command `npm ci`, build command `npm run build`, and output directory `dist`. No environment variables are required.
+
+Assign `pokeprismm.vercel.app` in Domains. If it belongs to your older project, move that domain to this project. Git integration can deploy future pushes to `main` automatically.

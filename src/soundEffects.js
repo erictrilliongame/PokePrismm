@@ -24,6 +24,8 @@ export const setSoundMuted = next => {
   } catch {
     // ignore storage errors
   }
+  if (!soundMuted) ensureAudioContext();
+  updateMusic();
   return soundMuted;
 };
 
@@ -35,6 +37,7 @@ const ensureAudioContext = () => {
   if (audioCtx.state === 'suspended') {
     audioCtx.resume().catch(() => {});
   }
+  startMusic(audioCtx);
   return audioCtx;
 };
 
@@ -125,3 +128,44 @@ export const playRareSparkleChime = collectionId => {
     osc.stop(start + 0.4);
   });
 };
+
+// Share the effects context so music and button feedback use one audio clock.
+let musicGain, musicSource, musicLoading = false, cardOpen = false;
+function updateMusic() {
+  if (!musicGain || !audioCtx) return;
+  const level = soundMuted || document.hidden ? 0 : cardOpen ? 0.05 : 0.12;
+  musicGain.gain.setTargetAtTime(level, audioCtx.currentTime, 0.18);
+}
+function startMusic(ctx) {
+  if (musicLoading || musicSource) return;
+  musicLoading = true;
+  fetch('/overworld.mp3').then(r => {
+    if (!r.ok) throw new Error('Music unavailable');
+    return r.arrayBuffer();
+  }).then(bytes => ctx.decodeAudioData(bytes)).then(buffer => {
+    musicGain = ctx.createGain();
+    musicGain.gain.value = 0;
+    musicGain.connect(ctx.destination);
+    musicSource = ctx.createBufferSource();
+    musicSource.buffer = buffer;
+    musicSource.loop = true;
+    musicSource.connect(musicGain);
+    musicSource.start();
+    updateMusic();
+  }).catch(() => { musicLoading = false; });
+}
+export function setMusicCardOpen(value) { cardOpen = value; updateMusic(); }
+export function installAudioActivation() {
+  const activate = event => {
+    if (event.type === 'keydown' && !['Enter', ' '].includes(event.key)) return;
+    ensureAudioContext();
+  };
+  document.addEventListener('pointerdown', activate);
+  document.addEventListener('keydown', activate);
+  document.addEventListener('visibilitychange', updateMusic);
+  return () => {
+    document.removeEventListener('pointerdown', activate);
+    document.removeEventListener('keydown', activate);
+    document.removeEventListener('visibilitychange', updateMusic);
+  };
+}

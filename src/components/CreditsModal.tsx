@@ -202,12 +202,16 @@ const CreditsModal = ({
                     <p className="m-0">
                       Exported PNG cards are fan-made visual renders for
                       personal, non-commercial use only. No ads, monetization,
-                      user accounts, or personal data tracking are used on this
-                      site.
+                      user accounts, or analytics trackers are added by this app. Hosting and external services may process request data. See our privacy notice.
                     </p>
                   </div>
                 </section>
 
+                <section className="text-sm space-y-2">
+                  <h3>Music &amp; policies</h3>
+                  <p>“Overworld modern loop” by F_kaiba / Zuki_desu, used under CC BY 4.0. Playback volume, looping and fades are applied in this app.</p>
+                  <p><a href="https://opengameart.org/content/overworld-modern-loop" target="_blank" rel="noreferrer">Original track</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">Music license</a> · <a href="/policies.html" target="_blank" rel="noreferrer">Privacy, terms &amp; rights requests</a></p>
+                </section>
                 {/* Section 2 — Credits */}
                 <section aria-labelledby="credits-attributions-heading">
                   <h3
